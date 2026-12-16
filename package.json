@@ -1,7 +1,7 @@
 {
   "name": "eq2-speaker",
   "productName": "EQ2 Speaker",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "EverQuest 2 overlay that translates quests and NPC dialogue and reads them aloud",
   "author": "pavel-labs",
   "private": true,
