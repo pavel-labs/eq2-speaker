@@ -11,6 +11,10 @@ const SYNONYMS: [RegExp, string][] = [
   [/\bBe ?gone\b(?=[,.!])/g, 'Go away'],
   [/\bbe ?gone\b(?=[,.!])/g, 'go away'],
   [/\bpelt(s?)\b/g, 'hide$1'],
+  // otherwise it means a celebration
+  [/\bParty\b/g, 'Group'],
+  [/\bparty\b/g, 'group'],
+  [/\bClose Window\b/g, 'Close this window'],
   [/\b([Tt])reant(s?)\b/g, '$1ree monster$2'],
 ];
 

@@ -5,7 +5,16 @@ import { joinLines } from '../text';
 
 const MIN_LINE_CONFIDENCE = 50;
 const MAX_IMAGE_WIDTH = 4000;
-const FINGERPRINT_SIZE = 64;
+
+export interface TextLine {
+  text: string;
+  confidence: number;
+  paragraph: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
 
 interface OcrResult {
   paragraphs: string[];
@@ -37,56 +46,56 @@ async function prepareImage(png: Buffer) {
   const { channels } = await sharp(png).greyscale().stats();
   const isDark = channels[0].mean < 128;
 
-  return sharp(png)
+  const scaledWidth = Math.min(width * 3, MAX_IMAGE_WIDTH);
+
+  const data = await sharp(png)
     .removeAlpha()
     .greyscale()
     .negate(isDark)
-    .resize({ width: Math.min(width * 3, MAX_IMAGE_WIDTH), kernel: 'cubic' })
+    .resize({ width: scaledWidth, kernel: 'cubic' })
     .normalise()
     .png()
     .toBuffer();
+  return { data, scale: scaledWidth / width };
+}
+
+export async function readLines(png: Buffer): Promise<TextLine[]> {
+  const worker = await getWorker();
+  const image = await prepareImage(png);
+  const { data } = await worker.recognize(image.data, {}, { blocks: true, text: false });
+
+  return (data.blocks ?? [])
+    .flatMap((block) => block.paragraphs)
+    .flatMap(({ lines }, paragraph) =>
+      lines.map(({ text, confidence, bbox }) => ({
+        text: text.trim(),
+        confidence,
+        paragraph,
+        left: bbox.x0 / image.scale,
+        top: bbox.y0 / image.scale,
+        right: bbox.x1 / image.scale,
+        bottom: bbox.y1 / image.scale,
+      })),
+    )
+    .filter((line) => line.confidence >= MIN_LINE_CONFIDENCE && /[a-z]{2}/i.test(line.text));
+}
+
+export function getConfidence(lines: TextLine[]): number {
+  const length = lines.reduce((sum, line) => sum + line.text.length, 0);
+  const weighted = lines.reduce((sum, line) => sum + line.confidence * line.text.length, 0);
+  return length ? weighted / length : 0;
 }
 
 export async function recognize(png: Buffer): Promise<OcrResult> {
-  const worker = await getWorker();
-  const image = await prepareImage(png);
-  const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
-
-  const paragraphs = (data.blocks ?? [])
-    .flatMap((block) => block.paragraphs)
-    .map(({ lines }) =>
-      lines.filter((line) => line.confidence >= MIN_LINE_CONFIDENCE && /[a-z]{2}/i.test(line.text)),
-    );
-
-  const lines = paragraphs.flat();
-  const length = lines.reduce((sum, line) => sum + line.text.length, 0);
-  const weighted = lines.reduce((sum, line) => sum + line.confidence * line.text.length, 0);
-
-  return {
-    paragraphs: paragraphs
-      .map((paragraph) => joinLines(paragraph.map((line) => line.text)))
-      .filter(Boolean),
-    confidence: length ? weighted / length : 0,
-  };
-}
-
-export async function getFingerprint(png: Buffer): Promise<Buffer> {
-  return sharp(png)
-    .removeAlpha()
-    .greyscale()
-    .resize(FINGERPRINT_SIZE, FINGERPRINT_SIZE, { fit: 'fill' })
-    .raw()
-    .toBuffer();
-}
-
-export function isSameImage(a: Buffer | null, b: Buffer): boolean {
-  if (!a || a.length !== b.length) return false;
-
-  let difference = 0;
-  for (let i = 0; i < a.length; i++) {
-    difference += Math.abs(a[i] - b[i]);
+  const lines = await readLines(png);
+  const paragraphs = new Map<number, string[]>();
+  for (const { paragraph, text } of lines) {
+    paragraphs.set(paragraph, [...(paragraphs.get(paragraph) ?? []), text]);
   }
-  return difference / a.length < 1.5;
+  return {
+    paragraphs: [...paragraphs.values()].map(joinLines).filter(Boolean),
+    confidence: getConfidence(lines),
+  };
 }
 
 export async function stopOcr() {

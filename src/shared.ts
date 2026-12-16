@@ -10,9 +10,15 @@ export const LANGUAGES = {
   fr: { name: 'Français', englishName: 'French' },
 };
 
+export const GAMES = {
+  eq2: 'EverQuest II',
+  ddo: 'Dungeons & Dragons Online',
+};
+
+export type Game = keyof typeof GAMES;
 export type Language = keyof typeof LANGUAGES;
 export type Engine = 'local' | 'ollama';
-export type RegionName = 'journal' | 'offer';
+export type RegionName = 'journal' | 'offer' | 'ddoJournal' | 'dialog' | 'chat';
 export type HotkeyName = 'quest' | 'skip' | 'lock' | 'hide';
 
 export interface Rect {
@@ -32,6 +38,7 @@ export interface Region {
 }
 
 export interface Settings {
+  game: Game;
   folder: string;
   lang: Language;
   uiLang: UiLanguage;
@@ -42,6 +49,9 @@ export interface Settings {
   autoInterval: number;
   journal: Region | null;
   offer: Region | null;
+  ddoJournal: Region | null;
+  dialog: Region | null;
+  chat: Region | null;
   voice: string;
   questVoice: string;
   rate: number;
@@ -63,6 +73,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  game: 'eq2',
   folder: '',
   lang: 'ru',
   uiLang: 'ru',
@@ -73,6 +84,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoInterval: 2,
   journal: null,
   offer: null,
+  ddoJournal: null,
+  dialog: null,
+  chat: null,
   voice: '',
   questVoice: '',
   rate: 1.1,
@@ -98,14 +112,18 @@ export const DEFAULT_SETTINGS: Settings = {
   },
 };
 
-export interface Message {
-  id: number;
+export interface MessageSource {
   kind: 'npc' | 'quest';
   speaker: string;
+  urgent: boolean;
+}
+
+export interface Message extends MessageSource {
+  id: number;
   text: string;
   lang: Language;
   translation: string | null;
-  urgent: boolean;
+  replies: string[];
 }
 
 export interface Speech {

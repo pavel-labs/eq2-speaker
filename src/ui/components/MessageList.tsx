@@ -68,6 +68,13 @@ export function MessageList({ messages, settings, locked, onReplay, onChangeRole
           {message.translation && settings.showOriginal && (
             <div className="original">{message.text}</div>
           )}
+          {message.replies.length > 0 && (
+            <ol className="replies" aria-label={t('replies')}>
+              {message.replies.map((reply, index) => (
+                <li key={index}>{reply}</li>
+              ))}
+            </ol>
+          )}
         </article>
       ))}
       <div ref={endRef} />

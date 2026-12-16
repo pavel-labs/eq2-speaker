@@ -11,6 +11,7 @@ import {
   DEFAULT_SETTINGS,
   type HotkeyName,
   type Message,
+  type MessageSource,
   type RegionName,
   type Settings,
 } from '../shared';
@@ -28,6 +29,22 @@ import { installUpdate, startUpdater } from './updater';
 
 const TEST_LINE =
   '\\aNPC 1 Guard:Guard\\/a says to you, "Greetings, traveler! Bring me ten wolf pelts."';
+
+const KEPT_ON_RESET: (keyof Settings)[] = [
+  'game',
+  'folder',
+  'lang',
+  'uiLang',
+  'journal',
+  'offer',
+  'ddoJournal',
+  'dialog',
+  'chat',
+  'glossary',
+  'corrections',
+  'roles',
+  'bounds',
+];
 
 function startApp() {
   const dataDir = app.getPath('userData');
@@ -63,14 +80,14 @@ function startApp() {
   let nextMessageId = 1;
   let messageQueue: Promise<unknown> = Promise.resolve();
 
-  async function translateMessage(paragraphs: string[]) {
+  async function translateParagraphs(paragraphs: string[]) {
     const corrections = settings.corrections[settings.lang] ?? '';
     try {
       const translated: string[] = [];
       for (const paragraph of paragraphs) {
-        translated.push(await translator.translate(paragraph));
+        translated.push(applyCorrections(await translator.translate(paragraph), corrections));
       }
-      return applyCorrections(translated.join('\n'), corrections);
+      return translated;
     } catch (error) {
       setStatus('status.translateError', {}, error);
       return null;
@@ -78,21 +95,23 @@ function startApp() {
   }
 
   function showMessage(
-    source: Pick<Message, 'kind' | 'speaker' | 'urgent'>,
+    source: MessageSource,
     paragraphs: string[],
+    replies: string[] = [],
   ): Promise<boolean> {
     const result = messageQueue.then(async () => {
       const { lang } = settings;
-      const translation = await translateMessage(paragraphs);
+      const translated = await translateParagraphs(paragraphs);
       const message: Message = {
         ...source,
         id: nextMessageId++,
         text: paragraphs.join('\n'),
         lang,
-        translation,
+        translation: translated && translated.join('\n'),
+        replies: translated ? ((await translateParagraphs(replies)) ?? replies) : replies,
       };
       overlay.send('message', message);
-      return translation !== null;
+      return translated !== null;
     });
     messageQueue = result;
     return result;
@@ -106,10 +125,14 @@ function startApp() {
 
   let logWatcher: LogWatcher | null = null;
 
-  function watchLog() {
+  function watchGame() {
     logWatcher?.stop();
     logWatcher = null;
 
+    if (settings.game === 'ddo') {
+      setStatus(settings.dialog ? 'status.watchingScreen' : 'status.chooseDialog');
+      return;
+    }
     if (!settings.folder) {
       setStatus('status.chooseFolder');
       return;
@@ -132,7 +155,7 @@ function startApp() {
     store.update(patch);
 
     if ('opacity' in patch) overlay.window.setOpacity(settings.opacity);
-    if ('folder' in patch) watchLog();
+    if ('folder' in patch || 'game' in patch || 'dialog' in patch) watchGame();
     if ('lang' in patch) piper.unloadVoices();
     if ('hotkeys' in patch) applyHotkeys();
     if ('lang' in patch || 'engine' in patch || 'ollamaModel' in patch || 'ollamaGpu' in patch) {
@@ -152,8 +175,7 @@ function startApp() {
     t,
     updateSettings,
     onStatus: setStatus,
-    onQuest: (speaker, paragraphs, urgent) =>
-      showMessage({ kind: 'quest', speaker, urgent }, paragraphs),
+    onMessage: showMessage,
   });
 
   const hotkeyActions: Record<HotkeyName, () => void> = {
@@ -177,19 +199,8 @@ function startApp() {
   }
 
   function resetSettings() {
-    const { folder, lang, uiLang, journal, offer, glossary, corrections, roles, bounds } = settings;
-    updateSettings({
-      ...structuredClone(DEFAULT_SETTINGS),
-      folder,
-      lang,
-      uiLang,
-      journal,
-      offer,
-      glossary,
-      corrections,
-      roles,
-      bounds,
-    });
+    const kept = Object.fromEntries(KEPT_ON_RESET.map((key) => [key, settings[key]]));
+    updateSettings({ ...structuredClone(DEFAULT_SETTINGS), ...kept });
   }
 
   let downloading = false;
@@ -238,11 +249,11 @@ function startApp() {
     stopOcr();
   });
 
-  watchLog();
+  watchGame();
   applyHotkeys();
   prepareTranslator();
   prepareVoices();
-  questReader.watchOffers();
+  questReader.watchScreen();
   startUpdater({
     isEnabled: () => settings.autoUpdate,
     onReady: (version) => overlay.send('update-ready', version),

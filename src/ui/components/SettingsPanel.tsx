@@ -1,5 +1,13 @@
-import { UI_LANGUAGES, type UiLanguage } from '../../i18n';
-import { LANGUAGES, type HotkeyName, type Language, type Settings } from '../../shared';
+import { UI_LANGUAGES, type TranslationKey, type UiLanguage } from '../../i18n';
+import {
+  GAMES,
+  LANGUAGES,
+  type Game,
+  type HotkeyName,
+  type Language,
+  type RegionName,
+  type Settings,
+} from '../../shared';
 import { getDefaultNarrator, getPiperVoices } from '../../voices';
 import { api } from '../api';
 import { useT } from '../i18nContext';
@@ -8,7 +16,24 @@ import { Checkbox, Section, Select, Slider, TextField } from './fields';
 import { HotkeyField } from './HotkeyField';
 import { RegionField } from './RegionField';
 
+const REGIONS: Record<Game, [RegionName, TranslationKey][]> = {
+  eq2: [
+    ['journal', 'settings.journal'],
+    ['offer', 'settings.offer'],
+  ],
+  ddo: [
+    ['dialog', 'settings.dialog'],
+    ['chat', 'settings.chat'],
+    ['ddoJournal', 'settings.journal'],
+  ],
+};
+
 const HOTKEYS: HotkeyName[] = ['quest', 'skip', 'lock', 'hide'];
+
+const gameOptions = Object.entries(GAMES).map(([id, name]) => ({
+  value: id as Game,
+  label: name,
+}));
 
 const languageOptions = Object.entries(LANGUAGES).map(([code, { name }]) => ({
   value: code as Language,
@@ -34,6 +59,8 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
   const t = useT();
   const windowsVoices = useWindowsVoices(settings.lang);
   const narrator = getDefaultNarrator(settings.lang);
+  const isDdo = settings.game === 'ddo';
+  const regions = REGIONS[settings.game];
 
   function bind<K extends keyof Settings>(key: K) {
     return {
@@ -59,21 +86,28 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
       </Section>
 
       <Section title={t('settings.game')}>
-        <div className="row">
-          <span>{t('settings.folder')}</span>
-          <button className="path" title={settings.folder} onClick={() => api.chooseFolder()}>
-            {settings.folder || t('settings.choose')}
-          </button>
-        </div>
+        <Select label={t('settings.gameName')} options={gameOptions} {...bind('game')} />
+        {!isDdo && (
+          <div className="row">
+            <span>{t('settings.folder')}</span>
+            <button className="path" title={settings.folder} onClick={() => api.chooseFolder()}>
+              {settings.folder || t('settings.choose')}
+            </button>
+          </div>
+        )}
         <Checkbox label={t('settings.speakNpc')} {...bind('speakNpc')} />
-        <Checkbox label={t('settings.nearby')} {...bind('nearby')} />
+        {!isDdo && <Checkbox label={t('settings.nearby')} {...bind('nearby')} />}
       </Section>
 
-      <Section title={t('settings.quests')}>
-        <RegionField name="journal" label={t('settings.journal')} selected={!!settings.journal} />
-        <RegionField name="offer" label={t('settings.offer')} selected={!!settings.offer} />
-        <p className="hint">{t('settings.regionHint')}</p>
-        <Checkbox label={t('settings.autoQuest')} {...bind('autoQuest')} />
+      <Section title={t(isDdo ? 'settings.screen' : 'settings.quests')}>
+        {regions.map(([name, label]) => (
+          <RegionField key={name} name={name} label={t(label)} selected={!!settings[name]} />
+        ))}
+        <p className="hint">{t(isDdo ? 'settings.ddoHint' : 'settings.regionHint')}</p>
+        <Checkbox
+          label={t(isDdo ? 'settings.autoDialog' : 'settings.autoQuest')}
+          {...bind('autoQuest')}
+        />
         <Slider
           label={t('settings.autoInterval')}
           min={1}
@@ -82,7 +116,7 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
           format={(n) => t('settings.seconds', { n })}
           {...bind('autoInterval')}
         />
-        <button onClick={() => api.forgetQuests()}>{t('settings.forget')}</button>
+        {!isDdo && <button onClick={() => api.forgetQuests()}>{t('settings.forget')}</button>}
       </Section>
 
       <Section title={t('settings.translation')}>

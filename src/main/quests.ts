@@ -1,12 +1,24 @@
+import { cleanJournal } from '../ddo';
 import type { TFunction, TranslationKey, TranslationParams } from '../i18n';
-import type { RegionName, Settings } from '../shared';
-import { getFingerprint, isSameImage, recognize } from './ocr';
+import type { MessageSource, Region, RegionName, Settings } from '../shared';
+import { DialogReader } from './dialogs';
+import { getFingerprint, isSameImage } from './fingerprint';
+import { recognize } from './ocr';
 import type { Overlay } from './overlay';
 import { captureRegion, overlapsRegion, pickRegion } from './screen';
 import { compareQuests, isSeen, looksLikeQuest, type QuestChange } from '../text';
 import { readJson, sleep, writeJson } from './utils';
+import { WatchedArea } from './watchedArea';
 
 const MAX_SEEN_QUESTS = 500;
+
+const REGION_TIPS: Record<RegionName, TranslationKey> = {
+  journal: 'regionTip.quest',
+  offer: 'regionTip.quest',
+  ddoJournal: 'regionTip.quest',
+  dialog: 'regionTip.dialog',
+  chat: 'regionTip.chat',
+};
 
 interface QuestReaderOptions {
   settings: Settings;
@@ -15,20 +27,27 @@ interface QuestReaderOptions {
   t: TFunction;
   updateSettings: (patch: Partial<Settings>) => void;
   onStatus: (key: TranslationKey, params?: TranslationParams, error?: unknown) => void;
-  onQuest: (title: string, paragraphs: string[], urgent: boolean) => Promise<boolean>;
+  onMessage: (source: MessageSource, paragraphs: string[], replies?: string[]) => Promise<boolean>;
 }
 
 export class QuestReader {
   private seen: string[];
   private busy = false;
   private watching = false;
-  private previousImage: Buffer | null = null;
-  private processedImage: Buffer | null = null;
+  private offerArea: WatchedArea;
+  private dialogReader: DialogReader;
   private lastJournal = '';
   private lastOffer = '';
 
   constructor(private options: QuestReaderOptions) {
     this.seen = readJson(options.seenFile, []);
+    this.offerArea = new WatchedArea({
+      overlay: options.overlay,
+      onStatus: options.onStatus,
+      getFingerprint,
+      isSame: isSameImage,
+    });
+    this.dialogReader = new DialogReader(options);
   }
 
   async selectRegion(name: RegionName) {
@@ -47,13 +66,17 @@ export class QuestReader {
     if (this.busy) return;
     this.busy = true;
 
-    const { settings, t, onStatus, onQuest } = this.options;
+    const { settings, t, onStatus, onMessage } = this.options;
+    const isDdo = settings.game === 'ddo';
+    const regionName = isDdo ? 'ddoJournal' : 'journal';
     try {
-      if (!settings.journal) await this.pickRegion('journal');
-      if (!settings.journal) return;
+      if (!settings[regionName]) await this.pickRegion(regionName);
+      const region = settings[regionName];
+      if (!region) return;
 
       onStatus('status.reading');
-      const { paragraphs } = await recognize(await this.captureJournal(settings.journal));
+      const result = await recognize(await this.captureJournal(region));
+      const paragraphs = isDdo ? cleanJournal(result.paragraphs) : result.paragraphs;
       if (paragraphs.length === 0) {
         onStatus('status.noText');
         return;
@@ -61,7 +84,8 @@ export class QuestReader {
       const change = compareQuests(paragraphs, this.lastJournal);
       this.lastJournal = this.mergeText(this.lastJournal, change);
       this.remember(paragraphs.join('\n'));
-      if (await onQuest(t('questTitle'), change.paragraphs, true)) onStatus('status.done');
+      const source: MessageSource = { kind: 'quest', speaker: t('questTitle'), urgent: true };
+      if (await onMessage(source, change.paragraphs)) onStatus('status.done');
     } catch (error) {
       onStatus('status.questError', {}, error);
     } finally {
@@ -69,15 +93,19 @@ export class QuestReader {
     }
   }
 
-  async watchOffers() {
+  async watchScreen() {
     const { settings, onStatus } = this.options;
     this.watching = true;
 
     while (this.watching) {
       await sleep(settings.autoInterval * 1000);
-      if (!settings.autoQuest || this.busy) continue;
+      if (!this.watching || !settings.autoQuest || this.busy) continue;
       try {
-        await this.checkOffer();
+        if (settings.game === 'ddo') {
+          await this.dialogReader.check();
+        } else {
+          await this.checkOffer();
+        }
       } catch (error) {
         onStatus('status.autoError', {}, error);
       }
@@ -95,23 +123,11 @@ export class QuestReader {
   }
 
   private async checkOffer() {
-    const { settings, overlay, t, onStatus, onQuest } = this.options;
-    const region = settings.offer;
-    if (!region || !this.watching) return;
+    const { settings, t, onMessage } = this.options;
+    const picture = settings.offer && (await this.offerArea.getNewPicture(settings.offer));
+    if (!picture) return;
 
-    if (overlay.window.isVisible() && overlapsRegion(region, overlay.window.getBounds())) {
-      onStatus('status.overlap');
-      return;
-    }
-
-    const png = await captureRegion(region);
-    const image = await getFingerprint(png);
-    const isStill = isSameImage(this.previousImage, image);
-    this.previousImage = image;
-    if (!isStill || isSameImage(this.processedImage, image)) return;
-    this.processedImage = image;
-
-    const { paragraphs, confidence } = await recognize(png);
+    const { paragraphs, confidence } = await recognize(picture.png);
     const text = paragraphs.join('\n');
     if (!looksLikeQuest(text, confidence)) return;
 
@@ -121,13 +137,13 @@ export class QuestReader {
 
     this.lastOffer = this.mergeText(this.lastOffer, change);
     this.remember(text);
-    onQuest(t('newQuestTitle'), change.paragraphs, false);
+    onMessage({ kind: 'quest', speaker: t('newQuestTitle'), urgent: false }, change.paragraphs);
   }
 
   private async pickRegion(name: RegionName) {
     const { overlay, t, updateSettings } = this.options;
     const region = await overlay.hideDuring(() =>
-      pickRegion(overlay.window.getBounds(), t('regionTip')),
+      pickRegion(overlay.window.getBounds(), t(REGION_TIPS[name])),
     );
     if (!region) return;
 
@@ -136,7 +152,7 @@ export class QuestReader {
     await sleep(400);
   }
 
-  private captureJournal(region: NonNullable<Settings['journal']>) {
+  private captureJournal(region: Region) {
     const { overlay } = this.options;
     const capture = () => captureRegion(region);
     return overlapsRegion(region, overlay.window.getBounds())

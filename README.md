@@ -1,8 +1,8 @@
 # EQ2 Speaker
 
-Overlay for EverQuest 2 that translates NPC dialogue and quests from English and reads them aloud. Supports Russian, Polish, Ukrainian, German, Spanish and French. Everything runs locally, no API keys needed.
+Overlay for EverQuest II and Dungeons & Dragons Online that translates NPC dialogue and quests from English and reads them aloud. Supports Russian, Polish, Ukrainian, German, Spanish and French. Everything runs locally, no API keys needed.
 
-It reads NPC lines from the game log and quest text from a screenshot (OCR). The game process is never touched.
+It reads the EverQuest II chat log and takes text from the screen (OCR). The game process is never touched.
 
 ## Install
 
@@ -10,13 +10,25 @@ Download the installer from [Releases](https://github.com/pavel-labs/eq2-speaker
 
 On first launch the app downloads a translation model (about 35 MB) and the voices for your language (up to 270 MB).
 
-## Setup
+Run the game windowed or borderless.
+
+## EverQuest II
 
 1. Choose the EverQuest II folder in the settings.
 2. Type `/log` in the game to turn logging on.
 3. Open the quest journal, click "Select on screen" and draw a box around the text. Do the same for the new quest window.
 
-Run the game windowed or borderless.
+New quests are read automatically, once each. If a quest does not fit in the window, scroll down and press the hotkey again: only the new part is read.
+
+## Dungeons & Dragons Online
+
+Here NPC lines are read from the screen too, there is no log to set up. Choose the game in the settings and select three areas:
+
+- **NPC dialog.** Talk to any NPC and draw a box around the whole window. Leave some room below it, because long texts make the window taller. The app takes the NPC's name from the window, reads the text in the voice of that NPC and shows a translation of your possible replies.
+- **Chat with the Dungeon Master.** Open the General tab and draw a box around its text. Only the `(Dungeon Master):` lines are read, by the narrator. You may want to turn off the original Dungeon Master audio in the game options.
+- **Quest journal.** Draw a box around the quest details and press the hotkey to read them.
+
+## Hotkeys
 
 | Hotkey     | Action                                 |
 | ---------- | -------------------------------------- |
@@ -25,11 +37,9 @@ Run the game windowed or borderless.
 | Ctrl+Alt+T | Lock the window, clicks go to the game |
 | Ctrl+Alt+H | Hide or show the window                |
 
-New quests are read automatically, once each. If a quest does not fit in the window, scroll down and press the hotkey again: only the new part is read.
-
 ## Narrator and voices
 
-A narrator reads the quests, and every NPC has a voice of their own. The voice depends on the name, so it stays the same between sessions. Ogres sound deep, gnomes high, ghosts have an echo.
+A narrator reads the quests and the Dungeon Master's lines, and every NPC has a voice of their own. The voice depends on the name, so it stays the same between sessions. Ogres sound deep, gnomes high, ghosts have an echo.
 
 To change the voice or the character of an NPC, click their name in the list. The narrator is chosen in the settings.
 
@@ -46,7 +56,8 @@ They are inserted as is, without changing the ending. Use "Translation correctio
 
 ## Known issues
 
-- If you move the quest window, select its area again.
+- If you move a game window, select its area again.
+- In Dungeons & Dragons Online the app recognizes NPC text by its golden color on a dark window.
 - The translation models are small and make mistakes, mostly with rare fantasy words.
 
 ## Ollama
@@ -75,4 +86,4 @@ To publish a release, run the `release` workflow and choose the version bump. On
 
 The code in this repository is licensed under [MIT](LICENSE).
 
-Fan project, not affiliated with Daybreak Game Company.
+Fan project, not affiliated with Daybreak Game Company, Standing Stone Games or Wizards of the Coast.

@@ -13,6 +13,8 @@ describe('simplify', () => {
     ['Return to Guard Bo in Qeynos.', 'Return to the guard named Bo in Qeynos.'],
     ['Done. Guard Bo waits.', 'Done. The guard named Bo waits.'],
     ['Talk to the Merchant Novak.', 'Talk to the merchant named Novak.'],
+    ['Your party is ready.', 'Your group is ready.'],
+    ['Close Window.', 'Close this window.'],
   ])('%s', (text, expected) => {
     expect(simplify(text, 'ru')).toBe(expected);
   });

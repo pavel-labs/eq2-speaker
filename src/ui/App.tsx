@@ -10,12 +10,14 @@ import { speak, stopSpeech } from './speech';
 
 const MAX_MESSAGES = 50;
 
+const isConfigured = ({ game, folder, dialog }: Settings) => !!(game === 'ddo' ? dialog : folder);
+
 export function App({ info }: { info: AppInfo }) {
   const [settings, setSettings] = useState(info.settings);
   const [status, setStatus] = useState(info.status);
   const [newVersion, setNewVersion] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [showSettings, setShowSettings] = useState(!info.settings.folder);
+  const [showSettings, setShowSettings] = useState(!isConfigured(info.settings));
   const [locked, setLocked] = useState(false);
 
   const t = useMemo(() => getT(settings.uiLang), [settings.uiLang]);
@@ -35,7 +37,7 @@ export function App({ info }: { info: AppInfo }) {
     api.onMessage((message) => {
       setMessages((current) => [...current, message].slice(-MAX_MESSAGES));
       if (message.urgent) {
-        setShowSettings(false);
+        if (message.kind === 'quest') setShowSettings(false);
         stopSpeech();
       }
       const { muted, speakNpc } = settingsRef.current;
