@@ -5,7 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 // (1700000000)[Mon Jan 01 12:00:00 2024] \aNPC 123 Guard:Guard\/a says to you, "Hello."
 export function parseLine(line: string, { nearby = false } = {}): { speaker: string; text: string } | null {
   const body = line.replace(/^\(\d+\)\[[^\]]*\]\s*/, '').trim();
-  if (/^\\aPC\b/.test(body)) return null; // другие игроки
+  if (/^\\aPC\b/.test(body)) return null; // other players
   const isNpc = /^\\aNPC\b/.test(body);
   const clean = body
     .replace(/\\a[A-Z]+ [^:]*:([^\\]*)\\\/a/g, '$1')
@@ -16,7 +16,7 @@ export function parseLine(line: string, { nearby = false } = {}): { speaker: str
   return { speaker: m[1].trim(), text: m[3].trim() };
 }
 
-/** Самый свежий eq2log_*.txt в папке игры */
+/** The most recent eq2log_*.txt in the game folder */
 export function findLog(folder: string): string | null {
   const logsDir = path.join(folder, 'logs');
   const root = fs.existsSync(logsDir) ? logsDir : folder;
@@ -38,7 +38,7 @@ interface WatchOptions {
   scanMs?: number;
 }
 
-/** Читает новые строки и сам переключается на лог другого персонажа */
+/** Reads new lines and follows the log when the character changes */
 export function watchFolder(folder: string, o: WatchOptions): () => void {
   let file: string | null | undefined;
   let pos = 0;

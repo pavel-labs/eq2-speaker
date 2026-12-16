@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { makeT } from '../i18n';
 import type { Api, Message, Settings } from '../shared';
 import { SettingsPanel } from './SettingsPanel';
 import { speak, stopSpeech } from './speech';
@@ -16,6 +17,7 @@ function App({ initial, initialStatus }: { initial: Settings; initialStatus: str
   const [messages, setMessages] = useState<Message[]>([]);
   const [open, setOpen] = useState(!initial.folder);
   const [locked, setLocked] = useState(false);
+  const t = makeT(s.uiLang);
   const current = useRef(s);
   current.current = s;
   const end = useRef<HTMLDivElement>(null);
@@ -40,6 +42,8 @@ function App({ initial, initialStatus }: { initial: Settings; initialStatus: str
   }, []);
   useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [messages, open, s.fontSize]);
 
+  useEffect(() => void (document.documentElement.lang = s.uiLang), [s.uiLang]);
+
   const set = (patch: Partial<Settings>) => {
     setS((old) => ({ ...old, ...patch }));
     void api.set(patch);
@@ -50,31 +54,31 @@ function App({ initial, initialStatus }: { initial: Settings; initialStatus: str
       {!locked && (
         <header>
           <h1>EQ2 Speaker</h1>
-          <button className="main" onClick={() => api.readQuest()}>▶ Квест</button>
+          <button className="main" onClick={() => api.readQuest()}>{t('quest')}</button>
           <button onClick={() => { if (!s.muted) stopSpeech(); set({ muted: !s.muted }); }}>
-            {s.muted ? 'Звук выкл' : 'Звук вкл'}
+            {t(s.muted ? 'soundOff' : 'soundOn')}
           </button>
-          <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Готово' : 'Настройки'}</button>
-          <button aria-label="Закрыть" onClick={() => api.quit()}>✕</button>
+          <button aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? 'ready' : 'settings')}</button>
+          <button aria-label={t('close')} onClick={() => api.quit()}>✕</button>
         </header>
       )}
       <main>
         {open ? (
-          <SettingsPanel s={s} set={set} api={api} onTest={() => { setOpen(false); void api.test(); }} />
+          <SettingsPanel s={s} t={t} set={set} api={api} onTest={() => { setOpen(false); void api.test(); }} />
         ) : (
           <>
-            {!messages.length && <p className="hint">Реплики NPC появятся здесь сами. Чтобы прочитать квест, откройте его в игре и нажмите «▶ Квест».</p>}
+            {!messages.length && <p className="hint">{t('empty')}</p>}
             {messages.map((m) => (
               <article key={m.id}>
                 <div className="who">
                   {m.speaker}
-                  {m.ru && !locked && (
-                    <button aria-label={`Повторить: ${m.speaker}`} title="Повторить" onClick={() => { stopSpeech(); speak(m, s); }}>▶</button>
+                  {m.translation && !locked && (
+                    <button aria-label={`${t('repeat')}: ${m.speaker}`} title={t('repeat')} onClick={() => { stopSpeech(); speak(m, s); }}>▶</button>
                   )}
                 </div>
-                <div className="ru">{m.ru ?? m.text}</div>
-                {!m.ru && <div className="en">Без перевода</div>}
-                {m.ru && s.showOriginal && <div className="en">{m.text}</div>}
+                <div className="translated">{m.translation ?? m.text}</div>
+                {!m.translation && <div className="original">{t('noTranslation')}</div>}
+                {m.translation && s.showOriginal && <div className="original">{m.text}</div>}
               </article>
             ))}
             <div ref={end} />

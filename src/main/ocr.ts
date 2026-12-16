@@ -23,7 +23,7 @@ function getWorker(): Promise<Worker> {
   return worker;
 }
 
-/** Тёмный текст на светлом фоне и крупнее: так Tesseract ошибается меньше */
+/** Enlarged dark text on a light background: Tesseract makes fewer mistakes this way */
 async function prepare(png: Buffer): Promise<Buffer> {
   const { width = 0 } = await sharp(png).metadata();
   const { channels } = await sharp(png).greyscale().stats();
@@ -51,7 +51,7 @@ export async function recognize(png: Buffer): Promise<OcrResult> {
   return { paragraphs, confidence: count ? sum / count : 0 };
 }
 
-/** Маленький отпечаток картинки, чтобы не запускать OCR без изменений */
+/** A tiny image fingerprint, used to skip OCR when nothing has changed */
 export async function fingerprint(png: Buffer): Promise<Buffer> {
   return sharp(png).removeAlpha().greyscale().resize(64, 64, { fit: 'fill' }).raw().toBuffer();
 }

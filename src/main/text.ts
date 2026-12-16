@@ -2,7 +2,7 @@ export function splitSentences(text: string): string[] {
   return text.match(/[^.!?]+(?:[.!?]+["']?|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [text];
 }
 
-/** Правки вида «было = стало», по одной на строку */
+/** Applies "wrong = right" corrections, one per line */
 export function applyCorrections(text: string, rules: string): string {
   for (const line of rules.split('\n')) {
     const i = line.indexOf('=');
@@ -12,7 +12,7 @@ export function applyCorrections(text: string, rules: string): string {
   return text;
 }
 
-/** Строки абзаца, распознанные OCR, в один текст */
+/** Joins the OCR lines of a paragraph into one text */
 export function joinLines(lines: string[]): string {
   return lines
     .map((l) => l.trim())
@@ -20,7 +20,7 @@ export function joinLines(lines: string[]): string {
     .join('\n')
     .replace(/([a-z])-\n([a-z])/g, '$1$2')
     .replace(/\s+/g, ' ')
-    .replace(/(^|\s)\|(?=\s|')/g, '$1I') // частая ошибка OCR: | вместо I
+    .replace(/(^|\s)\|(?=\s|')/g, '$1I') // common OCR mistake: | instead of I
     .trim();
 }
 
@@ -31,7 +31,7 @@ function pairs(text: string): Set<string> {
   return new Set(w.slice(1).map((x, i) => `${w[i]} ${x}`));
 }
 
-/** Текст уже озвучивали? Сравниваем пары слов: OCR ошибается по-разному, а окно могли прокрутить */
+/** Was this text read before? Compares word pairs, because OCR errors vary and the window may have been scrolled */
 export function isSeen(text: string, seen: string[]): boolean {
   const now = pairs(text);
   if (!now.size) return true;
@@ -43,7 +43,7 @@ export function isSeen(text: string, seen: string[]): boolean {
   });
 }
 
-/** Отсеивает случайный «текст», найденный в картинке игрового мира */
+/** Rejects random "text" that OCR finds in the game world */
 export function looksLikeQuest(text: string, confidence: number): boolean {
   return confidence >= 70 && words(text).filter((w) => w.length > 1).length >= 8;
 }

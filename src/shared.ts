@@ -1,13 +1,29 @@
+import type { UiLang } from './i18n';
+
+/** Target languages: native name, and the English name used in model prompts */
+export const LANGS = {
+  ru: { name: 'Русский', english: 'Russian' },
+  pl: { name: 'Polski', english: 'Polish' },
+  uk: { name: 'Українська', english: 'Ukrainian' },
+  de: { name: 'Deutsch', english: 'German' },
+  es: { name: 'Español', english: 'Spanish' },
+  fr: { name: 'Français', english: 'French' },
+} as const;
+export type Lang = keyof typeof LANGS;
+
 export type RegionName = 'journal' | 'offer';
+export type Engine = 'local' | 'ollama';
 export type HotkeyName = 'quest' | 'skip' | 'lock' | 'hide';
 
-/** Область экрана в долях монитора, чтобы не зависеть от масштаба Windows */
+/** A screen area as fractions of the display, independent of Windows scaling */
 export interface Region { displayId: string; x: number; y: number; w: number; h: number }
 export interface Bounds { x: number; y: number; width: number; height: number }
 
 export interface Settings {
   folder: string;
-  // что озвучивать
+  lang: Lang;
+  uiLang: UiLang;
+  // what to read aloud
   muted: boolean;
   speakNpc: boolean;
   nearby: boolean;
@@ -15,27 +31,31 @@ export interface Settings {
   autoInterval: number;
   journal: Region | null;
   offer: Region | null;
-  // голос
+  // voice
   voice: string;
   questVoice: string;
   rate: number;
   pitch: number;
   volume: number;
   varyNpc: boolean;
-  // вид
+  // appearance
   fontSize: number;
   opacity: number;
   showOriginal: boolean;
   bounds: Bounds | null;
-  // прочее
-  corrections: string;
+  // translation
+  engine: Engine;
+  ollamaModel: string;
+  ollamaGpu: boolean;
+  corrections: Partial<Record<Lang, string>>;
   hotkeys: Record<HotkeyName, string>;
 }
 
 export const DEFAULTS: Settings = {
-  folder: '', muted: false, speakNpc: true, nearby: false, autoQuest: true, autoInterval: 2,
+  folder: '', lang: 'ru', uiLang: 'ru', muted: false, speakNpc: true, nearby: false, autoQuest: true, autoInterval: 2,
   journal: null, offer: null, voice: '', questVoice: '', rate: 1.1, pitch: 1, volume: 1, varyNpc: true,
-  fontSize: 16, opacity: 0.92, showOriginal: true, bounds: null, corrections: '',
+  fontSize: 16, opacity: 0.92, showOriginal: true, bounds: null,
+  engine: 'local', ollamaModel: 'translategemma:4b', ollamaGpu: false, corrections: {},
   hotkeys: { quest: 'Control+Alt+Q', skip: 'Control+Alt+S', lock: 'Control+Alt+T', hide: 'Control+Alt+H' },
 };
 
@@ -44,8 +64,9 @@ export interface Message {
   kind: 'npc' | 'quest';
   speaker: string;
   text: string;
-  ru: string | null;
-  /** прервать текущую речь и прочитать сразу */
+  lang: Lang;
+  translation: string | null;
+  /** interrupt current speech and read this immediately */
   urgent: boolean;
 }
 
@@ -59,6 +80,7 @@ export interface Api {
   forgetQuests(): Promise<void>;
   resetSettings(): Promise<void>;
   suspendHotkeys(on: boolean): Promise<void>;
+  pullModel(): Promise<void>;
   test(): Promise<void>;
   quit(): Promise<void>;
   onMessage(fn: (m: Message) => void): void;
@@ -69,6 +91,6 @@ export interface Api {
 }
 
 export interface RegionApi {
-  image(): Promise<string>;
+  init(): Promise<{ image: string; tip: string }>;
   done(rect: { x: number; y: number; w: number; h: number } | null): void;
 }

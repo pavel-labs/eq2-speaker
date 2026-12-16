@@ -9,7 +9,10 @@ const rect = (e: PointerEvent) => ({
   w: Math.abs(e.clientX - start!.x), h: Math.abs(e.clientY - start!.y),
 });
 
-void api.image().then((src) => ((document.getElementById('shot') as HTMLImageElement).src = src));
+void api.init().then(({ image, tip }) => {
+  (document.getElementById('shot') as HTMLImageElement).src = image;
+  document.getElementById('tip')!.textContent = tip;
+});
 addEventListener('keydown', (e) => e.key === 'Escape' && api.done(null));
 addEventListener('pointerdown', (e) => (start = { x: e.clientX, y: e.clientY }));
 addEventListener('pointermove', (e) => {
@@ -23,6 +26,6 @@ addEventListener('pointerup', (e) => {
   const r = rect(e);
   start = null;
   box.hidden = true;
-  if (r.w < 40 || r.h < 20) return; // случайный щелчок
+  if (r.w < 40 || r.h < 20) return; // accidental click
   api.done({ x: r.x / innerWidth, y: r.y / innerHeight, w: r.w / innerWidth, h: r.h / innerHeight });
 });

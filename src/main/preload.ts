@@ -16,6 +16,7 @@ const api: Api = {
   forgetQuests: call('forget-quests'),
   resetSettings: call('reset-settings'),
   suspendHotkeys: call('suspend-hotkeys'),
+  pullModel: call('pull-model'),
   test: call('test'),
   quit: call('quit'),
   onMessage: on('message'),
@@ -25,7 +26,7 @@ const api: Api = {
   onSkip: on('skip'),
 };
 const region: RegionApi = {
-  image: call('region-image'),
+  init: call('region-init'),
   done: (rect) => ipcRenderer.send('region-done', rect),
 };
 contextBridge.exposeInMainWorld('eq2', api);

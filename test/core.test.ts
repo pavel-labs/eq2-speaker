@@ -8,7 +8,7 @@ import { applyCorrections, isSeen, joinLines, looksLikeQuest, splitSentences } f
 const H = '(1700000000)[Mon Jan 01 12:00:00 2024] ';
 const QUEST = 'I need to gather ten wolf pelts from the Antonica hills and return to Guard Bo in Qeynos before sunset.';
 
-test('разбирает реплики NPC и пропускает игроков', () => {
+test('parses NPC lines and ignores players', () => {
   expect(parseLine(H + '\\aNPC 12 Guard Bo:Guard Bo\\/a says to you, "Hi there."')).toEqual({ speaker: 'Guard Bo', text: 'Hi there.' });
   expect(parseLine(H + '\\aPC -1 Al:Al\\/a says to you, "Hi"')).toBeNull();
   expect(parseLine(H + 'You hit a wolf for 5 damage.')).toBeNull();
@@ -17,7 +17,7 @@ test('разбирает реплики NPC и пропускает игроко
   expect(parseLine(near, { nearby: true })?.text).toBe('Hi');
 });
 
-test('следит за логом и склеивает неполные строки', async () => {
+test('follows the log and joins partial lines', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eq2-'));
   fs.mkdirSync(path.join(dir, 'logs', 'Server'), { recursive: true });
   const file = path.join(dir, 'logs', 'Server', 'eq2log_A.txt');
@@ -32,17 +32,17 @@ test('следит за логом и склеивает неполные стр
   stop();
 });
 
-test('узнаёт уже прочитанный квест, несмотря на ошибки OCR и прокрутку', () => {
+test('recognizes an already read quest despite OCR errors and scrolling', () => {
   expect(isSeen(QUEST.replace('wolf', 'wo1f'), [QUEST])).toBe(true);
   expect(isSeen(QUEST.slice(30), [QUEST])).toBe(true);
   expect(isSeen('Speak with the innkeeper about the missing shipment of ale and the strange noises below.', [QUEST])).toBe(false);
 });
 
-test('отсеивает мусор и чистит текст', () => {
+test('rejects noise and cleans up text', () => {
   expect(looksLikeQuest(QUEST, 90)).toBe(true);
   expect(looksLikeQuest(QUEST, 40)).toBe(false);
   expect(looksLikeQuest('ae x oo', 95)).toBe(false);
   expect(joinLines(['| must gather ', 'the pel-', 'ts now.'])).toBe('I must gather the pelts now.');
   expect(splitSentences('Hello! Go now')).toEqual(['Hello!', 'Go now']);
-  expect(applyCorrections('Иди в Кинос', 'Кинос = Кейнос\n\nбез знака')).toBe('Иди в Кейнос');
+  expect(applyCorrections('Иди в Кинос', 'Кинос = Кейнос\n\nno equals sign')).toBe('Иди в Кейнос');
 });

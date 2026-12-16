@@ -1,5 +1,6 @@
 import { BrowserWindow, desktopCapturer, ipcMain, screen, type Display } from 'electron';
 import path from 'node:path';
+import { AppError } from '../i18n';
 import type { Bounds, Region } from '../shared';
 
 const findDisplay = (id: string): Display =>
@@ -14,7 +15,7 @@ async function grab(display: Display) {
     },
   });
   const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
-  if (!source || source.thumbnail.isEmpty()) throw new Error('не удалось снять экран');
+  if (!source || source.thumbnail.isEmpty()) throw new AppError('errScreen');
   return source.thumbnail;
 }
 
@@ -38,8 +39,8 @@ export function overlaps(r: Region, b: Bounds): boolean {
   return b.x < x + r.w * d.width && b.x + b.width > x && b.y < y + r.h * d.height && b.y + b.height > y;
 }
 
-/** Показывает снимок экрана, на котором мышью выделяют область */
-export async function pickRegion(near: Bounds): Promise<Region | null> {
+/** Shows a screenshot on which the user draws the area with the mouse */
+export async function pickRegion(near: Bounds, tip: string): Promise<Region | null> {
   const display = screen.getDisplayMatching(near);
   const image = (await grab(display)).toDataURL();
   const win = new BrowserWindow({
@@ -51,13 +52,13 @@ export async function pickRegion(near: Bounds): Promise<Region | null> {
   win.setAlwaysOnTop(true, 'screen-saver');
   return new Promise((resolve) => {
     let result: Region | null = null;
-    ipcMain.handle('region-image', () => image);
+    ipcMain.handle('region-init', () => ({ image, tip }));
     ipcMain.once('region-done', (_e, rect: Omit<Region, 'displayId'> | null) => {
       if (rect) result = { displayId: String(display.id), ...rect };
       win.close();
     });
     win.on('closed', () => {
-      ipcMain.removeHandler('region-image');
+      ipcMain.removeHandler('region-init');
       ipcMain.removeAllListeners('region-done');
       resolve(result);
     });
