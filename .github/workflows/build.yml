@@ -1,0 +1,34 @@
+name: build
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:model
+      - run: npm run dist
+      - name: Smoke test of the packaged app
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'eq2-data'
+          $p = Start-Process 'dist/win-unpacked/EQ2 Speaker.exe' "--user-data-dir=$data" -PassThru
+          for ($i = 0; $i -lt 60 -and -not $p.HasExited; $i++) {
+            Start-Sleep 2
+            $onnx = @(Get-ChildItem $data -Recurse -Filter *.onnx -ErrorAction SilentlyContinue)
+            if ($onnx.Count -ge 2) { break }
+          }
+          Start-Sleep 10
+          if ($p.HasExited) { throw "App exited with code $($p.ExitCode)" }
+          if ($onnx.Count -lt 2) { throw 'Model was not downloaded' }
+          Stop-Process -Id $p.Id -Force
+      - uses: actions/upload-artifact@v4
+        with: { name: EQ2-Speaker-Setup, path: dist/EQ2-Speaker-Setup.exe, if-no-files-found: error }

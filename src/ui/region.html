@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self'">
+<title>Выбор области</title>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; cursor:crosshair; user-select:none; background:#000; }
+  #shot { position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; }
+  #tip { position:fixed; top:24px; left:50%; transform:translateX(-50%); padding:10px 18px; background:#14171c; color:#f0ebe0;
+         border:1px solid #e0b65c; border-radius:4px; font:16px "Segoe UI",system-ui,sans-serif; pointer-events:none; }
+  #box { position:fixed; border:2px solid #e0b65c; box-shadow:0 0 0 9999px rgb(0 0 0 / .5); pointer-events:none; }
+</style>
+</head>
+<body>
+  <img id="shot" alt="">
+  <div id="box" hidden></div>
+  <div id="tip">Обведите мышью текст квеста. Esc: отмена</div>
+  <script src="region.js"></script>
+</body>
+</html>

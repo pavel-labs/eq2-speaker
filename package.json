@@ -1,20 +1,35 @@
 {
   "name": "eq2-speaker",
   "productName": "EQ2 Speaker",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "main": "main.mjs",
+  "main": "out/main.mjs",
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win --x64"
+    "build": "node build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --win --x64",
+    "test:model": "vitest run --config vitest.model.ts"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.0.0"
+    "@huggingface/transformers": "^3.0.0",
+    "sharp": "^0.34.5",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "electron": "^38.0.0",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "author": "pavel-labs",
   "description": "EverQuest 2 quest voice translator",
@@ -26,19 +41,12 @@
       "en-US"
     ],
     "files": [
-      "main.mjs",
-      "core.mjs",
-      "preload.cjs",
-      "index.html",
-      "renderer.js",
+      "out/**",
+      "!**/*.map",
       "!node_modules/onnxruntime-web/**",
       "!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux}/**",
       "!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**",
-      "!node_modules/@img/sharp*linux*/**",
-      "!node_modules/@huggingface/transformers/dist/*.{wasm,map}"
-    ],
-    "asarUnpack": [
-      "**/*.{node,dll}"
+      "!node_modules/@img/sharp*linux*/**"
     ],
     "win": {
       "target": "nsis",
@@ -50,6 +58,7 @@
       "artifactName": "EQ2-Speaker-Setup.${ext}",
       "createDesktopShortcut": "always"
     },
-    "publish": null
+    "publish": null,
+    "asar": false
   }
 }
