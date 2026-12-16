@@ -52,14 +52,14 @@ jobs:
         run: |
           $data = Join-Path $env:RUNNER_TEMP 'eq2-data'
           $p = Start-Process 'dist/win-unpacked/EQ2 Speaker.exe' "--user-data-dir=$data" -PassThru
-          for ($i = 0; $i -lt 60 -and -not $p.HasExited; $i++) {
+          for ($i = 0; $i -lt 120 -and -not $p.HasExited; $i++) {
             Start-Sleep 2
-            $onnx = @(Get-ChildItem $data -Recurse -Filter *.onnx -ErrorAction SilentlyContinue)
-            if ($onnx.Count -ge 2) { break }
+            $ready = @(Get-ChildItem $data -Recurse -Filter .complete -ErrorAction SilentlyContinue)
+            if ($ready.Count -ge 2) { break }
           }
           Start-Sleep 10
           if ($p.HasExited) { throw "App exited with code $($p.ExitCode)" }
-          if ($onnx.Count -lt 2) { throw 'Model was not downloaded' }
+          if ($ready.Count -lt 2) { throw 'Translation model or voice was not downloaded' }
           Stop-Process -Id $p.Id -Force
       - name: Commit version and push tag
         run: |
@@ -72,4 +72,4 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" "dist/EQ2-Speaker-Setup-$VERSION.exe" --verify-tag --title "EQ2 Speaker $VERSION" --generate-notes
+        run: gh release create "v$VERSION" "dist/EQ2-Speaker-Setup-$VERSION.exe" "dist/EQ2-Speaker-Setup-$VERSION.exe.blockmap" dist/latest.yml --verify-tag --title "EQ2 Speaker $VERSION" --generate-notes

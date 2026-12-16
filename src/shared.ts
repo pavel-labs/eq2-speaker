@@ -54,7 +54,9 @@ export interface Settings {
   engine: Engine;
   ollamaModel: string;
   ollamaGpu: boolean;
+  glossary: Partial<Record<Language, string>>;
   corrections: Partial<Record<Language, string>>;
+  autoUpdate: boolean;
   hotkeys: Record<HotkeyName, string>;
 }
 
@@ -82,7 +84,9 @@ export const DEFAULT_SETTINGS: Settings = {
   engine: 'local',
   ollamaModel: 'translategemma:4b',
   ollamaGpu: false,
+  glossary: {},
   corrections: {},
+  autoUpdate: true,
   hotkeys: {
     quest: 'Control+Alt+Q',
     skip: 'Control+Alt+S',
@@ -101,8 +105,19 @@ export interface Message {
   urgent: boolean;
 }
 
+export interface Speech {
+  samples: Float32Array<ArrayBuffer>;
+  sampleRate: number;
+}
+
+export interface AppInfo {
+  settings: Settings;
+  status: string;
+  version: string;
+}
+
 export interface Api {
-  init(): Promise<{ settings: Settings; status: string }>;
+  init(): Promise<AppInfo>;
   updateSettings(patch: Partial<Settings>): Promise<void>;
   resetSettings(): Promise<void>;
   chooseFolder(): Promise<void>;
@@ -113,12 +128,15 @@ export interface Api {
   suspendHotkeys(suspended: boolean): Promise<void>;
   pullModel(): Promise<void>;
   testTranslation(): Promise<void>;
+  synthesize(voiceId: string, text: string, speed: number): Promise<Speech | null>;
+  installUpdate(): Promise<void>;
   quit(): Promise<void>;
   onMessage(callback: (message: Message) => void): void;
   onSettings(callback: (settings: Settings) => void): void;
   onStatus(callback: (status: string) => void): void;
   onLocked(callback: (locked: boolean) => void): void;
   onSkip(callback: () => void): void;
+  onUpdateReady(callback: (version: string) => void): void;
 }
 
 export interface RegionApi {

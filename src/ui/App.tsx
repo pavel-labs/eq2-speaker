@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { getT } from '../i18n';
-import type { Message, Settings } from '../shared';
+import type { AppInfo, Message, Settings } from '../shared';
 import { api } from './api';
 import { MessageList } from './components/MessageList';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -9,16 +9,12 @@ import { speak, stopSpeech } from './speech';
 
 const MAX_MESSAGES = 50;
 
-interface Props {
-  initialSettings: Settings;
-  initialStatus: string;
-}
-
-export function App({ initialSettings, initialStatus }: Props) {
-  const [settings, setSettings] = useState(initialSettings);
-  const [status, setStatus] = useState(initialStatus);
+export function App({ info }: { info: AppInfo }) {
+  const [settings, setSettings] = useState(info.settings);
+  const [status, setStatus] = useState(info.status);
+  const [newVersion, setNewVersion] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [showSettings, setShowSettings] = useState(!initialSettings.folder);
+  const [showSettings, setShowSettings] = useState(!info.settings.folder);
   const [locked, setLocked] = useState(false);
 
   const t = useMemo(() => getT(settings.uiLang), [settings.uiLang]);
@@ -30,6 +26,7 @@ export function App({ initialSettings, initialStatus }: Props) {
     api.onSettings(setSettings);
     api.onStatus(setStatus);
     api.onSkip(stopSpeech);
+    api.onUpdateReady(setNewVersion);
     api.onLocked((isLocked) => {
       setLocked(isLocked);
       if (isLocked) setShowSettings(false);
@@ -91,7 +88,12 @@ export function App({ initialSettings, initialStatus }: Props) {
         )}
         <main>
           {showSettings ? (
-            <SettingsPanel settings={settings} onChange={updateSettings} onTest={testTranslation} />
+            <SettingsPanel
+              settings={settings}
+              version={info.version}
+              onChange={updateSettings}
+              onTest={testTranslation}
+            />
           ) : (
             <MessageList
               messages={messages}
@@ -101,7 +103,16 @@ export function App({ initialSettings, initialStatus }: Props) {
             />
           )}
         </main>
-        {!locked && <footer role="status">{status}</footer>}
+        {!locked && (
+          <footer>
+            <span role="status">{status}</span>
+            {newVersion && (
+              <button onClick={() => api.installUpdate()}>
+                {t('update', { version: newVersion })}
+              </button>
+            )}
+          </footer>
+        )}
       </div>
     </I18nProvider>
   );

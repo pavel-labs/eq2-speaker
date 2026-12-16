@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyCorrections,
+  compareQuests,
   isSeen,
   joinLines,
   looksLikeQuest,
   splitSentences,
-} from '../src/main/text';
+} from '../src/text';
 
 const QUEST =
   'I need to gather ten wolf pelts from the Antonica hills and return to Guard Bo in Qeynos before sunset.';
@@ -20,6 +21,45 @@ describe('isSeen', () => {
     const other =
       'Speak with the innkeeper about the missing shipment of ale and the strange noises.';
     expect(isSeen(other, [QUEST])).toBe(false);
+  });
+});
+
+describe('compareQuests', () => {
+  const firstPart = [
+    'A Lost Shipment',
+    'The innkeeper asked me to find the missing shipment of ale. She heard strange noises below the cellar. I should ask Guard',
+  ];
+
+  it('returns only the text that appeared after scrolling', () => {
+    const scrolled = [
+      'She heard strange noises below the cel1ar. I should ask Guard Bo about the old tunnels near the gate.',
+      'My reward will be waiting in Qeynos.',
+    ];
+    expect(compareQuests(scrolled, firstPart.join('\n'))).toEqual({
+      kind: 'continued',
+      paragraphs: [
+        'I should ask Guard Bo about the old tunnels near the gate.',
+        'My reward will be waiting in Qeynos.',
+      ],
+    });
+  });
+
+  it('keeps the whole text when nothing was scrolled', () => {
+    expect(compareQuests(firstPart, firstPart.join('\n'))).toEqual({
+      kind: 'same',
+      paragraphs: firstPart,
+    });
+  });
+
+  it('keeps the whole text of another quest, even with a shared sentence', () => {
+    const other = [
+      'Wolves at the Gate',
+      'I must kill ten wolves in the hills. She heard strange noises below the cellar.',
+    ];
+    expect(compareQuests(other, firstPart.join('\n'))).toEqual({
+      kind: 'different',
+      paragraphs: other,
+    });
   });
 });
 

@@ -1,7 +1,10 @@
 appId: local.eq2speaker
 asar: false
 npmRebuild: false
-publish: null
+publish:
+  provider: github
+  owner: pavel-labs
+  repo: eq2-speaker
 electronLanguages:
   - en-US
   - pl
@@ -9,9 +12,7 @@ electronLanguages:
 files:
   - out/**
   - '!**/*.map'
-  - '!node_modules/onnxruntime-web/**'
-  - '!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux}/**'
-  - '!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**'
+  - '!node_modules/sherpa-onnx-linux-*/**'
   - '!node_modules/@img/sharp*linux*/**'
 win:
   target: nsis

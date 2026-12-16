@@ -1,7 +1,7 @@
 import path from 'node:path';
 import sharp from 'sharp';
 import { createWorker, PSM, type Worker } from 'tesseract.js';
-import { joinLines } from './text';
+import { joinLines } from '../text';
 
 const MIN_LINE_CONFIDENCE = 50;
 const MAX_IMAGE_WIDTH = 4000;

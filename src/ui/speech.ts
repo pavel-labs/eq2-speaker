@@ -1,31 +1,38 @@
 import { useEffect, useState } from 'react';
-import type { Language, Message, Settings } from '../shared';
+import type { Language, Message, Settings, Speech } from '../shared';
+import { splitSentences } from '../text';
+import { findPiperVoice, getVoiceId } from '../voices';
+import { api } from './api';
 
-const synth = window.speechSynthesis;
-
-// Chromium may garbage-collect an utterance while it is still playing
-const activeUtterances = new Set<SpeechSynthesisUtterance>();
-
-function getVoices(lang: Language) {
-  return synth.getVoices().filter((voice) => voice.lang.toLowerCase().startsWith(lang));
+interface SpeechOptions {
+  piperVoiceId: string | null;
+  windowsVoice: SpeechSynthesisVoice | null;
+  rate: number;
+  pitch: number;
+  volume: number;
 }
 
-export function useVoices(lang: Language) {
-  const [voices, setVoices] = useState(() => getVoices(lang));
+const audioContext = new AudioContext();
+
+let session = 0;
+let queue: Promise<void> = Promise.resolve();
+let stopCurrent = () => {};
+
+function getWindowsVoices(lang: Language) {
+  return speechSynthesis.getVoices().filter((voice) => voice.lang.toLowerCase().startsWith(lang));
+}
+
+export function useWindowsVoices(lang: Language) {
+  const [voices, setVoices] = useState(() => getWindowsVoices(lang));
 
   useEffect(() => {
-    const updateVoices = () => setVoices(getVoices(lang));
+    const updateVoices = () => setVoices(getWindowsVoices(lang));
     updateVoices();
-    synth.addEventListener('voiceschanged', updateVoices);
-    return () => synth.removeEventListener('voiceschanged', updateVoices);
+    speechSynthesis.addEventListener('voiceschanged', updateVoices);
+    return () => speechSynthesis.removeEventListener('voiceschanged', updateVoices);
   }, [lang]);
 
   return voices;
-}
-
-export function stopSpeech() {
-  synth.cancel();
-  activeUtterances.clear();
 }
 
 function getPitchOffset(name: string) {
@@ -36,26 +43,92 @@ function getPitchOffset(name: string) {
   return ((hash % 9) - 4) / 20;
 }
 
-export function speak(message: Message, settings: Settings) {
-  const voices = getVoices(message.lang);
-  if (!message.translation || voices.length === 0) return;
+function playAudio({ samples, sampleRate }: Speech, { pitch, volume }: SpeechOptions) {
+  const buffer = audioContext.createBuffer(1, samples.length, sampleRate);
+  buffer.copyToChannel(samples, 0);
 
-  const isQuest = message.kind === 'quest';
-  const voiceUri = (isQuest && settings.questVoice) || settings.voice;
-  const voice = voices.find((item) => item.voiceURI === voiceUri) ?? voices[0];
-  const pitchOffset = !isQuest && settings.varyNpc ? getPitchOffset(message.speaker) : 0;
+  const gain = audioContext.createGain();
+  gain.gain.value = volume;
+  gain.connect(audioContext.destination);
 
-  for (const paragraph of message.translation.split('\n')) {
-    const utterance = new SpeechSynthesisUtterance(paragraph);
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    utterance.rate = settings.rate;
-    utterance.volume = settings.volume;
-    utterance.pitch = settings.pitch + pitchOffset;
-    utterance.onend = () => activeUtterances.delete(utterance);
-    utterance.onerror = () => activeUtterances.delete(utterance);
+  const source = audioContext.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = pitch;
+  source.connect(gain);
 
-    activeUtterances.add(utterance);
-    synth.speak(utterance);
+  return new Promise<void>((resolve) => {
+    source.onended = () => resolve();
+    stopCurrent = () => source.stop();
+    source.start();
+  });
+}
+
+function playWithWindows(text: string, { windowsVoice, rate, pitch, volume }: SpeechOptions) {
+  if (!windowsVoice) return Promise.resolve();
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.voice = windowsVoice;
+  utterance.lang = windowsVoice.lang;
+  utterance.rate = rate;
+  utterance.pitch = pitch;
+  utterance.volume = volume;
+
+  return new Promise<void>((resolve) => {
+    utterance.onend = () => resolve();
+    utterance.onerror = () => resolve();
+    stopCurrent = () => {
+      speechSynthesis.cancel();
+      resolve();
+    };
+    speechSynthesis.speak(utterance);
+  });
+}
+
+async function play(sentences: string[], options: SpeechOptions, currentSession: number) {
+  const { piperVoiceId, rate, pitch } = options;
+
+  // Raising the pitch also speeds up the playback, so the speech itself has to be slower
+  const synthesize = (text: string | undefined) =>
+    text && piperVoiceId ? api.synthesize(piperVoiceId, text, rate / pitch) : null;
+
+  let nextSpeech = currentSession === session ? synthesize(sentences[0]) : null;
+  for (const [index, sentence] of sentences.entries()) {
+    const speech = await nextSpeech;
+    if (currentSession !== session) return;
+
+    nextSpeech = synthesize(sentences[index + 1]);
+    if (speech) {
+      await playAudio(speech, options);
+    } else {
+      await playWithWindows(sentence, options);
+    }
   }
+}
+
+export function stopSpeech() {
+  session += 1;
+  queue = Promise.resolve();
+  stopCurrent();
+  stopCurrent = () => {};
+}
+
+export function speak(message: Message, settings: Settings) {
+  if (!message.translation) return;
+
+  const voiceId = getVoiceId(settings, message.kind);
+  const windowsVoices = getWindowsVoices(message.lang);
+  const isVaried = message.kind === 'npc' && settings.varyNpc;
+
+  const options: SpeechOptions = {
+    piperVoiceId: findPiperVoice(voiceId, message.lang)?.id ?? null,
+    windowsVoice:
+      windowsVoices.find((voice) => voice.voiceURI === voiceId) ?? windowsVoices[0] ?? null,
+    rate: settings.rate,
+    pitch: settings.pitch + (isVaried ? getPitchOffset(message.speaker) : 0),
+    volume: settings.volume,
+  };
+  const sentences = message.translation.split('\n').flatMap(splitSentences);
+  const currentSession = session;
+
+  queue = queue.then(() => play(sentences, options, currentSession)).catch(console.error);
 }

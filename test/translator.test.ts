@@ -5,13 +5,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getErrorMessage, getT } from '../src/i18n';
-import { OllamaClient } from '../src/main/ollama';
-import { Translator } from '../src/main/translator';
-import type { Language } from '../src/shared';
+import { OllamaClient } from '../src/main/translation/ollama';
+import { LocalModel } from '../src/main/translation/localModel';
+import { Translator } from '../src/main/translation/translator';
+import type { Engine, Language } from '../src/shared';
 
 const t = getT('en');
 
-const LOCAL_CACHE = { 'Hi.': 'Локальный.', '[pl] Hi.': 'Lokalne.' };
+class FakeLocalModel extends LocalModel {
+  constructor() {
+    super('', () => {});
+  }
+
+  async translate(text: string, lang: Language) {
+    return `${lang}: ${text}`;
+  }
+}
 
 let baseUrl: string;
 let requests: { model: string; options: object; messages: { content: string }[] }[] = [];
@@ -50,20 +59,29 @@ interface Options {
   model?: string;
   gpu?: boolean;
   lang?: Language;
+  glossary?: string;
+  engine?: Engine;
   url?: string;
 }
 
-function setup({ model = 'test', gpu = false, lang = 'ru', url = baseUrl }: Options = {}) {
+function setup({
+  model = 'test',
+  gpu = false,
+  lang = 'ru',
+  url = baseUrl,
+  glossary = '',
+  engine = 'ollama',
+}: Options = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eq2-translator-'));
-  fs.writeFileSync(path.join(dataDir, 'cache.json'), JSON.stringify(LOCAL_CACHE));
 
   const statuses: string[] = [];
   const translator = new Translator(
     dataDir,
-    { lang, engine: 'ollama', ollamaModel: model, ollamaGpu: gpu },
+    { lang, engine, glossary: { [lang]: glossary }, ollamaModel: model, ollamaGpu: gpu },
     (key, params, error) => {
       statuses.push(t(key, error ? { error: getErrorMessage(error, t) } : params));
     },
+    new FakeLocalModel(),
     new OllamaClient(url),
   );
   return { translator, statuses };
@@ -93,24 +111,40 @@ describe('Translator with Ollama', () => {
 
   it('falls back to the local model when Ollama is not running', async () => {
     const { translator, statuses } = setup({ url: 'http://127.0.0.1:1' });
-    expect(await translator.translate('Hi.')).toBe('Локальный.');
+    expect(await translator.translate('Hi.')).toBe('ru: Hi.');
     expect(statuses.at(-1)).toContain('not running');
   });
 
   it('falls back to the local model when the Ollama model is missing', async () => {
     const { translator, statuses } = setup({ model: 'missing', lang: 'pl' });
-    expect(await translator.translate('Hi.')).toBe('Lokalne.');
+    expect(await translator.translate('Hi.')).toBe('pl: Hi.');
     expect(statuses.at(-1)).toContain('not downloaded');
   });
 
   it('reports download progress', async () => {
     const { translator, statuses } = setup();
     await translator.downloadModel();
-    expect(statuses).toContain('Downloading model: test 50%');
+    expect(statuses).toContain('Downloading translation: test 50%');
   });
 
   it('fails when the download is interrupted', async () => {
     const { translator } = setup({ model: 'interrupted' });
     await expect(translator.downloadModel()).rejects.toMatchObject({ key: 'error.pullCut' });
+  });
+});
+
+describe('Translator with the local model', () => {
+  it('inserts glossary names into the translation', async () => {
+    const { translator } = setup({ engine: 'local', glossary: 'Guard Bo = Стражник Бо' });
+    expect(await translator.translate('Ask Guard Bo.')).toBe('ru: Ask Стражник Бо.');
+  });
+
+  it('translates again without the glossary when a name is lost', async () => {
+    const { translator } = setup({ glossary: 'Guard Bo = Стражник Бо' });
+    expect(await translator.translate('Ask Guard Bo.')).toBe('Привет.');
+    expect(requests.map(({ messages }) => messages[0].content.split('\n').at(-1))).toEqual([
+      'Ask XQ1.',
+      'Ask Guard Bo.',
+    ]);
   });
 });

@@ -23,12 +23,15 @@ const api: Api = {
   suspendHotkeys: invoke('suspend-hotkeys'),
   pullModel: invoke('pull-model'),
   testTranslation: invoke('test-translation'),
+  synthesize: invoke('synthesize'),
+  installUpdate: invoke('install-update'),
   quit: invoke('quit'),
   onMessage: subscribe('message'),
   onSettings: subscribe('settings'),
   onStatus: subscribe('status'),
   onLocked: subscribe('locked'),
   onSkip: subscribe('skip'),
+  onUpdateReady: subscribe('update-ready'),
 };
 
 const region: RegionApi = {

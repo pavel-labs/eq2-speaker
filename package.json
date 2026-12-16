@@ -14,18 +14,23 @@
     "format": "prettier --write .",
     "test": "vitest run --exclude test/integration",
     "test:model": "vitest run test/integration",
-    "dist": "npm run build && electron-builder --win --x64"
+    "dist": "npm run build && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.0.0",
-    "sharp": "^0.34.5",
-    "tesseract.js": "^7.0.0"
+    "@browsermt/bergamot-translator": "^0.4.9",
+    "electron-updater": "^6.8.11",
+    "sharp": "^0.35.6",
+    "sherpa-onnx-node": "^1.13.8",
+    "tar": "^8.1.9",
+    "tesseract.js": "^7.0.0",
+    "unbzip2-stream": "^1.4.3"
   },
   "devDependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/unbzip2-stream": "^1.4.3",
     "electron": "^38.0.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
@@ -34,5 +39,11 @@
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "license": "MIT",
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }

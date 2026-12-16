@@ -14,14 +14,17 @@ import {
   type RegionName,
   type Settings,
 } from '../shared';
+import { applyCorrections } from '../text';
+import { findPiperVoice, getVoiceId } from '../voices';
 import { registerHotkeys } from './hotkeys';
 import { LogWatcher, parseLine } from './log';
 import { stopOcr } from './ocr';
 import { Overlay } from './overlay';
 import { QuestReader } from './quests';
 import { SettingsStore } from './settings';
-import { applyCorrections } from './text';
-import { Translator } from './translator';
+import { getVoicesFolder, Piper } from './speech/piper';
+import { Translator } from './translation/translator';
+import { installUpdate, startUpdater } from './updater';
 
 const TEST_LINE =
   '\\aNPC 1 Guard:Guard\\/a says to you, "Greetings, traveler! Bring me ten wolf pelts."';
@@ -43,6 +46,15 @@ function startApp() {
 
   function prepareTranslator() {
     translator.prepare().catch((error) => setStatus('status.error', {}, error));
+  }
+
+  const piper = new Piper(getVoicesFolder(dataDir), setStatus);
+
+  async function prepareVoices() {
+    for (const kind of ['npc', 'quest'] as const) {
+      const voice = findPiperVoice(getVoiceId(settings, kind), settings.lang);
+      if (voice) await piper.install(voice);
+    }
   }
 
   let nextMessageId = 1;
@@ -122,6 +134,7 @@ function startApp() {
     if ('lang' in patch || 'engine' in patch || 'ollamaModel' in patch || 'ollamaGpu' in patch) {
       prepareTranslator();
     }
+    if ('lang' in patch || 'voice' in patch || 'questVoice' in patch) prepareVoices();
     if ('uiLang' in patch) overlay.send('status', getStatus());
     overlay.send('settings', settings);
   }
@@ -158,7 +171,7 @@ function startApp() {
   }
 
   function resetSettings() {
-    const { folder, lang, uiLang, journal, offer, corrections, bounds } = settings;
+    const { folder, lang, uiLang, journal, offer, glossary, corrections, bounds } = settings;
     updateSettings({
       ...structuredClone(DEFAULT_SETTINGS),
       folder,
@@ -166,6 +179,7 @@ function startApp() {
       uiLang,
       journal,
       offer,
+      glossary,
       corrections,
       bounds,
     });
@@ -185,7 +199,7 @@ function startApp() {
     }
   }
 
-  ipcMain.handle('init', () => ({ settings, status: getStatus() }));
+  ipcMain.handle('init', () => ({ settings, status: getStatus(), version: app.getVersion() }));
   ipcMain.handle('update-settings', (_event, patch: Partial<Settings>) => updateSettings(patch));
   ipcMain.handle('reset-settings', resetSettings);
   ipcMain.handle('choose-folder', chooseFolder);
@@ -202,11 +216,17 @@ function startApp() {
   });
   ipcMain.handle('pull-model', downloadModel);
   ipcMain.handle('test-translation', () => handleLogLine(TEST_LINE));
+  ipcMain.handle('synthesize', (_event, voiceId: string, text: string, speed: number) =>
+    piper.synthesize(voiceId, text, speed),
+  );
+  ipcMain.handle('install-update', installUpdate);
   ipcMain.handle('quit', () => app.quit());
 
   app.on('will-quit', () => {
     logWatcher?.stop();
     questReader.stopWatching();
+    translator.stop();
+    piper.stop();
     globalShortcut.unregisterAll();
     stopOcr();
   });
@@ -214,7 +234,12 @@ function startApp() {
   watchLog();
   applyHotkeys();
   prepareTranslator();
+  prepareVoices();
   questReader.watchOffers();
+  startUpdater({
+    isEnabled: () => settings.autoUpdate,
+    onReady: (version) => overlay.send('update-ready', version),
+  });
 
   return overlay;
 }

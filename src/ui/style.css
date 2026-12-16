@@ -177,6 +177,10 @@ textarea {
   resize: vertical;
 }
 footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   min-height: 28px;
   padding: 4px 12px;
   font-size: 12px;

@@ -1,5 +1,5 @@
-import { AppError } from '../i18n';
-import { LANGUAGES, type Language } from '../shared';
+import { AppError } from '../../i18n';
+import { LANGUAGES, type Language } from '../../shared';
 
 const WARM_UP_TIMEOUT = 180_000;
 const TRANSLATE_TIMEOUT = 120_000;

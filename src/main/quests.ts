@@ -3,7 +3,7 @@ import type { RegionName, Settings } from '../shared';
 import { getFingerprint, isSameImage, recognize } from './ocr';
 import type { Overlay } from './overlay';
 import { captureRegion, overlapsRegion, pickRegion } from './screen';
-import { isSeen, looksLikeQuest } from './text';
+import { compareQuests, isSeen, looksLikeQuest, type QuestChange } from '../text';
 import { readJson, sleep, writeJson } from './utils';
 
 const MAX_SEEN_QUESTS = 500;
@@ -24,6 +24,8 @@ export class QuestReader {
   private watching = false;
   private previousImage: Buffer | null = null;
   private processedImage: Buffer | null = null;
+  private lastJournal = '';
+  private lastOffer = '';
 
   constructor(private options: QuestReaderOptions) {
     this.seen = readJson(options.seenFile, []);
@@ -56,8 +58,10 @@ export class QuestReader {
         onStatus('status.noText');
         return;
       }
+      const change = compareQuests(paragraphs, this.lastJournal);
+      this.lastJournal = this.mergeText(this.lastJournal, change);
       this.remember(paragraphs.join('\n'));
-      if (await onQuest(t('questTitle'), paragraphs, true)) onStatus('status.done');
+      if (await onQuest(t('questTitle'), change.paragraphs, true)) onStatus('status.done');
     } catch (error) {
       onStatus('status.questError', {}, error);
     } finally {
@@ -109,10 +113,15 @@ export class QuestReader {
 
     const { paragraphs, confidence } = await recognize(png);
     const text = paragraphs.join('\n');
-    if (!looksLikeQuest(text, confidence) || isSeen(text, this.seen)) return;
+    if (!looksLikeQuest(text, confidence)) return;
 
+    const change = compareQuests(paragraphs, this.lastOffer);
+    if (change.kind === 'same') return;
+    if (change.kind === 'different' && isSeen(text, this.seen)) return;
+
+    this.lastOffer = this.mergeText(this.lastOffer, change);
     this.remember(text);
-    onQuest(t('newQuestTitle'), paragraphs, false);
+    onQuest(t('newQuestTitle'), change.paragraphs, false);
   }
 
   private async pickRegion(name: RegionName) {
@@ -133,6 +142,12 @@ export class QuestReader {
     return overlapsRegion(region, overlay.window.getBounds())
       ? overlay.hideDuring(capture)
       : capture();
+  }
+
+  private mergeText(previousText: string, { kind, paragraphs }: QuestChange) {
+    if (kind === 'same') return previousText;
+    const text = paragraphs.join('\n');
+    return kind === 'continued' ? `${previousText}\n${text}` : text;
   }
 
   private remember(text: string) {

@@ -1,8 +1,9 @@
 import { UI_LANGUAGES, type UiLanguage } from '../../i18n';
 import { LANGUAGES, type HotkeyName, type Language, type Settings } from '../../shared';
+import { PIPER_VOICES } from '../../voices';
 import { api } from '../api';
 import { useT } from '../i18nContext';
-import { useVoices } from '../speech';
+import { useWindowsVoices } from '../speech';
 import { Checkbox, Section, Select, Slider, TextField } from './fields';
 import { HotkeyField } from './HotkeyField';
 import { RegionField } from './RegionField';
@@ -24,13 +25,14 @@ const formatRate = (value: number) => `${value.toFixed(1)}×`;
 
 interface Props {
   settings: Settings;
+  version: string;
   onChange: (patch: Partial<Settings>) => void;
   onTest: () => void;
 }
 
-export function SettingsPanel({ settings, onChange, onTest }: Props) {
+export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
   const t = useT();
-  const voices = useVoices(settings.lang);
+  const windowsVoices = useWindowsVoices(settings.lang);
 
   function bind<K extends keyof Settings>(key: K) {
     return {
@@ -39,20 +41,19 @@ export function SettingsPanel({ settings, onChange, onTest }: Props) {
     };
   }
 
-  function getVoiceOptions(defaultLabel: string) {
-    return [
-      { value: '', label: voices.length > 0 ? defaultLabel : t('settings.noVoice') },
-      ...voices.map((voice) => ({ value: voice.voiceURI, label: voice.name })),
-    ];
-  }
+  const voiceOptions = [
+    ...PIPER_VOICES.filter((voice) => voice.lang === settings.lang).map((voice) => ({
+      value: voice.id,
+      label: `Piper: ${voice.name}`,
+    })),
+    ...windowsVoices.map((voice) => ({ value: voice.voiceURI, label: voice.name })),
+  ];
+  const hasVoice = (id: string) => voiceOptions.some((option) => option.value === id);
 
   return (
     <div className="settings">
       <Section title={t('settings.languages')}>
         <Select label={t('settings.targetLang')} options={languageOptions} {...bind('lang')} />
-        {settings.lang !== 'ru' && settings.engine === 'local' && (
-          <p className="hint">{t('settings.bigModel')}</p>
-        )}
         <Select label={t('settings.uiLang')} options={uiLanguageOptions} {...bind('uiLang')} />
       </Section>
 
@@ -105,16 +106,17 @@ export function SettingsPanel({ settings, onChange, onTest }: Props) {
       <Section title={t('settings.voice')}>
         <Select
           label={t('settings.npcVoice')}
-          options={getVoiceOptions(t('settings.firstVoice'))}
-          disabled={voices.length === 0}
-          {...bind('voice')}
+          options={voiceOptions}
+          value={hasVoice(settings.voice) ? settings.voice : voiceOptions[0].value}
+          onChange={(voice) => onChange({ voice })}
         />
         <Select
           label={t('settings.questVoice')}
-          options={getVoiceOptions(t('settings.sameVoice'))}
-          disabled={voices.length === 0}
-          {...bind('questVoice')}
+          options={[{ value: '', label: t('settings.sameVoice') }, ...voiceOptions]}
+          value={hasVoice(settings.questVoice) ? settings.questVoice : ''}
+          onChange={(questVoice) => onChange({ questVoice })}
         />
+        <p className="hint">{t('settings.voiceHint')}</p>
         <Slider
           label={t('settings.rate')}
           min={0.5}
@@ -169,19 +171,26 @@ export function SettingsPanel({ settings, onChange, onTest }: Props) {
         ))}
       </Section>
 
-      <Section title={t('settings.corrections')}>
-        <label className="hint" htmlFor="corrections">
-          {t('settings.correctionsHint')}
-        </label>
-        <textarea
-          key={settings.lang}
-          id="corrections"
-          rows={4}
-          defaultValue={settings.corrections[settings.lang]}
-          onBlur={(e) =>
-            onChange({ corrections: { ...settings.corrections, [settings.lang]: e.target.value } })
-          }
-        />
+      {(['glossary', 'corrections'] as const).map((name) => (
+        <Section key={name} title={t(`settings.${name}`)}>
+          <label className="hint" htmlFor={name}>
+            {t(`settings.${name}Hint`)}
+          </label>
+          <textarea
+            key={settings.lang}
+            id={name}
+            rows={4}
+            defaultValue={settings[name][settings.lang]}
+            onBlur={(e) =>
+              onChange({ [name]: { ...settings[name], [settings.lang]: e.target.value } })
+            }
+          />
+        </Section>
+      ))}
+
+      <Section title={t('settings.updates')}>
+        <Checkbox label={t('settings.autoUpdate')} {...bind('autoUpdate')} />
+        <p className="hint">{t('settings.version', { version })}</p>
       </Section>
 
       <button onClick={() => api.resetSettings()}>{t('settings.reset')}</button>

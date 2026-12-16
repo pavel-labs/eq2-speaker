@@ -6,9 +6,9 @@ It reads NPC lines from the game log and quest text from a screenshot (OCR). The
 
 ## Install
 
-Download the installer from [Releases](https://github.com/pavel-labs/eq2-speaker/releases/latest). It isn't signed, so SmartScreen will complain.
+Download the installer from [Releases](https://github.com/pavel-labs/eq2-speaker/releases/latest). It isn't signed, so SmartScreen will complain. Later versions are downloaded automatically, you can turn that off in the settings.
 
-The translation model is downloaded on first launch: about 110 MB for Russian, 630 MB for the other languages.
+On first launch the app downloads a translation model (about 35 MB) and a voice (25–80 MB) for your language.
 
 ## Setup
 
@@ -16,7 +16,7 @@ The translation model is downloaded on first launch: about 110 MB for Russian, 6
 2. Type `/log` in the game to turn logging on.
 3. Open the quest journal, click "Select on screen" and draw a box around the text. Do the same for the new quest window.
 
-Run the game windowed or borderless. If nothing is read aloud, install a voice for your language in Windows speech settings and restart the app.
+Run the game windowed or borderless.
 
 | Hotkey     | Action                                 |
 | ---------- | -------------------------------------- |
@@ -25,13 +25,23 @@ Run the game windowed or borderless. If nothing is read aloud, install a voice f
 | Ctrl+Alt+T | Lock the window, clicks go to the game |
 | Ctrl+Alt+H | Hide or show the window                |
 
-New quests are read automatically, once each.
+New quests are read automatically, once each. If a quest does not fit in the window, scroll down and press the hotkey again: only the new part is read.
+
+## Names and terms
+
+Put your own translations of names under "Names and terms" in the settings, one per line:
+
+```
+Blackburrow = Чёрная Нора
+Guard Bo = Стражник Бо
+```
+
+They are inserted as is, without changing the ending. Use "Translation corrections" to fix words in the finished translation.
 
 ## Known issues
 
-- Only the visible part of a quest is read. Scroll down and press the hotkey again for the rest.
 - If you move the quest window, select its area again.
-- The built-in models get names and game terms wrong sometimes. Use the corrections list in the settings, or Ollama.
+- The translation models are small and make mistakes, mostly with rare fantasy words.
 
 ## Ollama
 
@@ -45,12 +55,18 @@ Requires Node.js 22.
 npm install
 npm start
 npm test
-npm run test:model  # downloads the real models
+npm run test:model  # downloads real models and voices, about 600 MB
 npm run dist        # Windows installer
 ```
 
 To publish a release, run the `release` workflow and choose the version bump. Only the repository owner can run it.
 
----
+## Credits
+
+- [Firefox Translations](https://github.com/mozilla/translations) models and [Bergamot](https://github.com/browsermt/bergamot-translator), MPL 2.0
+- [Piper](https://github.com/rhasspy/piper) voices, run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), Apache 2.0. The engine includes [eSpeak NG](https://github.com/espeak-ng/espeak-ng), GPL 3.0. Every voice has its own license, see `MODEL_CARD` in its folder.
+- [Tesseract.js](https://github.com/naptha/tesseract.js), Apache 2.0
+
+The code in this repository is licensed under [MIT](LICENSE).
 
 Fan project, not affiliated with Daybreak Game Company.

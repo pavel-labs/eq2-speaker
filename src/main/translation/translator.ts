@@ -1,27 +1,31 @@
 import path from 'node:path';
-import type { TranslationKey, TranslationParams } from '../i18n';
-import type { Language, Settings } from '../shared';
+import type { TranslationKey, TranslationParams } from '../../i18n';
+import type { Language, Settings } from '../../shared';
+import { readJson, writeJson } from '../utils';
 import { LocalModel } from './localModel';
 import { OllamaClient } from './ollama';
-import { readJson, writeJson } from './utils';
+import { parseGlossary, protectCreature, protectGlossary, simplify } from './terms';
 
-type TranslatorSettings = Pick<Settings, 'lang' | 'engine' | 'ollamaModel' | 'ollamaGpu'>;
+type TranslatorSettings = Pick<
+  Settings,
+  'lang' | 'engine' | 'glossary' | 'ollamaModel' | 'ollamaGpu'
+>;
 type OnStatus = (key: TranslationKey, params?: TranslationParams, error?: unknown) => void;
+type Translate = (text: string) => Promise<string>;
 
 export class Translator {
   private cacheFile: string;
   private cache: Record<string, string>;
-  private localModel: LocalModel;
 
   constructor(
     dataDir: string,
     private settings: TranslatorSettings,
     private onStatus: OnStatus,
+    private localModel = new LocalModel(path.join(dataDir, 'translation'), onStatus),
     private ollama = new OllamaClient(),
   ) {
-    this.cacheFile = path.join(dataDir, 'cache.json');
+    this.cacheFile = path.join(dataDir, 'translations.json');
     this.cache = readJson(this.cacheFile, {});
-    this.localModel = new LocalModel(path.join(dataDir, 'models'), onStatus);
   }
 
   async prepare() {
@@ -41,8 +45,10 @@ export class Translator {
 
     const model = this.ollamaModel;
     try {
-      return await this.cached(`[${lang} ${model.name}] ${text}`, () =>
-        this.ollama.translate(text, lang, model),
+      return await this.translateWithGlossary(text, lang, (input) =>
+        this.cached(`[${lang} ${model.name}] ${input}`, () =>
+          this.ollama.translate(input, lang, model),
+        ),
       );
     } catch (error) {
       const translation = await this.translateLocally(text, lang);
@@ -53,9 +59,13 @@ export class Translator {
 
   async downloadModel() {
     const { name } = this.ollamaModel;
-    this.onStatus('status.downloading', { file: name, n: 0 });
-    await this.ollama.pull(name, (n) => this.onStatus('status.downloading', { file: name, n }));
+    this.onStatus('status.downloading', { name, n: 0 });
+    await this.ollama.pull(name, (n) => this.onStatus('status.downloading', { name, n }));
     await this.prepare();
+  }
+
+  stop() {
+    this.localModel.stop();
   }
 
   private get ollamaModel() {
@@ -63,9 +73,22 @@ export class Translator {
   }
 
   private translateLocally(text: string, lang: Language) {
-    // Keys without a language prefix come from 0.3, which only supported Russian
-    const key = lang === 'ru' ? text : `[${lang}] ${text}`;
-    return this.cached(key, () => this.localModel.translate(text, lang));
+    const translate: Translate = (input) =>
+      this.cached(`[${lang}] ${input}`, () => this.localModel.translate(input, lang));
+
+    return this.translateWithGlossary(text, lang, async (input) => {
+      const simplified = simplify(input, lang);
+      const creature = protectCreature(simplified, lang);
+      const translation = creature?.restore(await translate(creature.text));
+      return translation ?? translate(simplified);
+    });
+  }
+
+  private async translateWithGlossary(text: string, lang: Language, translate: Translate) {
+    const glossary = parseGlossary(this.settings.glossary[lang] ?? '');
+    const names = protectGlossary(text, glossary);
+    const translation = names.restore(await translate(names.text));
+    return translation ?? translate(text);
   }
 
   private async cached(key: string, translate: () => Promise<string>) {

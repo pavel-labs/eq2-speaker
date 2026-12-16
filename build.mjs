@@ -10,7 +10,11 @@ fs.rmSync(OUT_DIR, { recursive: true, force: true });
 
 await build({
   ...common,
-  entryPoints: ['src/main/main.ts'],
+  entryPoints: {
+    main: 'src/main/main.ts',
+    translationWorker: 'src/main/translation/worker.ts',
+    speechProcess: 'src/main/speech/process.ts',
+  },
   outExtension: { '.js': '.mjs' },
   platform: 'node',
   format: 'esm',
