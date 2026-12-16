@@ -1,0 +1,78 @@
+name: release
+run-name: Release (${{ inputs.bump }})
+
+# Manual only: nothing is built on push or pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump (current = release the version already in package.json)
+        type: choice
+        options: [patch, minor, major, current]
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    # Only the repository owner may release, including re-runs
+    if: >-
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      BUMP: ${{ inputs.bump }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - name: Set version
+        run: |
+          if [ "$BUMP" != current ]; then npm version "$BUMP" --no-git-tag-version; fi
+          VERSION=$(node -p "require('./package.json').version")
+          if git rev-parse -q --verify "refs/tags/v$VERSION"; then
+            echo "::error::v$VERSION is already released, choose patch, minor or major"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:model
+      - run: npm run dist
+      - name: Smoke test of the packaged app
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'eq2-data'
+          $p = Start-Process 'dist/win-unpacked/EQ2 Speaker.exe' "--user-data-dir=$data" -PassThru
+          for ($i = 0; $i -lt 60 -and -not $p.HasExited; $i++) {
+            Start-Sleep 2
+            $onnx = @(Get-ChildItem $data -Recurse -Filter *.onnx -ErrorAction SilentlyContinue)
+            if ($onnx.Count -ge 2) { break }
+          }
+          Start-Sleep 10
+          if ($p.HasExited) { throw "App exited with code $($p.ExitCode)" }
+          if ($onnx.Count -lt 2) { throw 'Model was not downloaded' }
+          Stop-Process -Id $p.Id -Force
+      # Commit and tag only after everything above has passed
+      - name: Commit version and push tag
+        run: |
+          git config user.name "$GITHUB_REPOSITORY_OWNER"
+          git config user.email "$GITHUB_REPOSITORY_OWNER_ID+$GITHUB_REPOSITORY_OWNER@users.noreply.github.com"
+          git add package.json package-lock.json
+          git diff --cached --quiet || git commit -m "Release v$VERSION"
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push --atomic origin HEAD:main "v$VERSION"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" "dist/EQ2-Speaker-Setup-$VERSION.exe" --verify-tag --title "EQ2 Speaker $VERSION" --generate-notes

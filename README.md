@@ -15,9 +15,10 @@ The interface is in Russian.
 
 ## Getting started
 
-1. Start the app. The translation model is downloaded on first launch; after that no internet connection is needed.
-2. Choose your EverQuest II folder in the settings and type `/log` in the game.
-3. Open the quest journal, click «Выделить на экране» (Select on screen) and draw a box around the text. Do the same for the new quest window.
+1. Download the installer from [Releases](https://github.com/pavel-labs/eq2-speaker/releases/latest) and run it. It is not code-signed, so Windows SmartScreen may show a warning.
+2. Start the app. The translation model is downloaded on first launch; after that no internet connection is needed.
+3. Choose your EverQuest II folder in the settings and type `/log` in the game.
+4. Open the quest journal, click «Выделить на экране» (Select on screen) and draw a box around the text. Do the same for the new quest window.
 
 Run the game in windowed or borderless mode, and keep the overlay off the new quest area.
 
@@ -50,5 +51,9 @@ Built with TypeScript, Electron, React, Tesseract.js and Transformers.js. Requir
 - `src/main`: log, screen capture, OCR, translation, window
 - `src/ui`: interface and speech
 - `src/shared.ts`: settings and types shared between processes
+
+### Releasing
+
+Versions follow [semver](https://semver.org). Pushes do not trigger builds. The repository owner starts a release manually: Actions → release → Run workflow, then picks `patch`, `minor`, `major`, or `current` to release the version already in `package.json`. The workflow runs the checks, builds the installer, commits the version, tags it and publishes a GitHub release.
 
 Unofficial fan project, not affiliated with Daybreak Game Company.

@@ -55,7 +55,7 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "EQ2-Speaker-Setup.${ext}",
+      "artifactName": "EQ2-Speaker-Setup-${version}.${ext}",
       "createDesktopShortcut": "always"
     },
     "publish": null,
