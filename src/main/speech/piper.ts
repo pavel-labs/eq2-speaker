@@ -26,51 +26,66 @@ export class Piper {
   private nextId = 1;
   private pending = new Map<number, PendingRequest>();
   private installs = new Map<string, Promise<void>>();
+  private installQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private voicesFolder: string,
     private onStatus: OnStatus,
   ) {}
 
-  // Returns null while the voice is being downloaded
-  async synthesize(voiceId: string, text: string, speed: number): Promise<Speech | null> {
-    const voice = PIPER_VOICES.find((item) => item.id === voiceId);
+  // Uses the first voice that is already installed and downloads the one that was asked for
+  async synthesize(voiceIds: string[], text: string, speed: number): Promise<Speech | null> {
+    const voices = voiceIds.flatMap((id) => PIPER_VOICES.find((voice) => voice.id === id) ?? []);
+    if (voices.length === 0) return null;
+    this.install(voices[0]);
+
+    const voice = voices.find(({ model }) => isInstalled(this.getFolder(model)));
     if (!voice) return null;
 
     const { model, speakerId } = voice;
-    const folder = this.getFolder(model);
-    if (!isInstalled(folder)) {
-      this.install(voice);
-      return null;
-    }
     try {
-      return await this.request({ folder, model, speakerId, text, speed });
+      return await this.request({ folder: this.getFolder(model), model, speakerId, text, speed });
     } catch (error) {
       this.onStatus('status.voiceError', {}, error);
       return null;
     }
   }
 
-  async install({ model, name }: PiperVoice) {
-    const folder = this.getFolder(model);
-    if (isInstalled(folder) || this.installs.has(model)) return;
+  // Voices are downloaded one at a time, in the order they were requested
+  install(voice: PiperVoice): Promise<void> {
+    if (isInstalled(this.getFolder(voice.model))) return Promise.resolve();
 
-    const install = installArchive(getPiperArchive(model), folder, (n) =>
-      this.onStatus('status.voiceDownloading', { name, n }),
-    );
-    this.installs.set(model, install);
+    let install = this.installs.get(voice.model);
+    if (!install) {
+      install = this.installQueue.then(() => this.download(voice));
+      this.installQueue = install;
+      this.installs.set(voice.model, install);
+    }
+    return install;
+  }
+
+  // Frees the memory taken by the voices of the previous language
+  unloadVoices() {
+    if (this.pending.size > 0) return;
+    this.stop();
+  }
+
+  stop() {
+    this.process?.kill();
+    this.process = null;
+  }
+
+  private async download({ model, name }: PiperVoice) {
     try {
-      await install;
+      await installArchive(getPiperArchive(model), this.getFolder(model), (n) =>
+        this.onStatus('status.voiceDownloading', { name, n }),
+      );
       this.onStatus('status.voiceReady', { name });
     } catch (error) {
       this.onStatus('status.voiceError', {}, error);
     } finally {
       this.installs.delete(model);
     }
-  }
-
-  stop() {
-    this.process?.kill();
   }
 
   private getFolder(model: string) {
@@ -101,6 +116,7 @@ export class Piper {
       }
     });
     child.on('exit', (code) => {
+      if (this.process !== child) return;
       this.process = null;
       for (const { reject } of this.pending.values()) {
         reject(new AppError('error.voice', { error: `exit code ${code}` }));

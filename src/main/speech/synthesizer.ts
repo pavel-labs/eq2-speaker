@@ -20,6 +20,7 @@ export interface SynthesisOptions {
   speed: number;
 }
 
+// The engine never frees the memory of a voice, only the end of the process does
 const engines = new Map<string, OfflineTts>();
 
 function getEngine(folder: string, model: string): OfflineTts {

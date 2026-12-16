@@ -9,7 +9,7 @@ import { Bergamot } from '../../src/main/translation/bergamot';
 import { TRANSLATION_MODELS } from '../../src/main/translation/models';
 import { protectCreature, simplify } from '../../src/main/translation/terms';
 import { LANGUAGES, type Language } from '../../src/shared';
-import { findPiperVoice } from '../../src/voices';
+import { getDefaultNarrator, getPiperVoices } from '../../src/voices';
 
 const TIMEOUT = 10 * 60 * 1000;
 
@@ -39,17 +39,14 @@ describe.each(Object.keys(LANGUAGES) as Language[])('%s', (lang) => {
       );
       expect(translation).toMatch(EXPECTED[lang]);
 
-      const { model, speakerId } = findPiperVoice('', lang)!;
-      const voiceFolder = path.join(dataDir, 'voices', model);
-      await installArchive(getPiperArchive(model), voiceFolder, () => {});
-      const { samples, sampleRate } = synthesize({
-        folder: voiceFolder,
-        model,
-        speakerId,
-        text: translation,
-        speed: 1,
-      });
-      expect(samples.length / sampleRate).toBeGreaterThan(1);
+      for (const voice of new Set([getPiperVoices(lang)[0], getDefaultNarrator(lang)])) {
+        const { model, speakerId } = voice;
+        const folder = path.join(dataDir, 'voices', model);
+        await installArchive(getPiperArchive(model), folder, () => {});
+
+        const speech = synthesize({ folder, model, speakerId, text: translation, speed: 1 });
+        expect(speech.samples.length / speech.sampleRate).toBeGreaterThan(1);
+      }
       console.log(`${lang}: ${translation}`);
     },
     TIMEOUT,

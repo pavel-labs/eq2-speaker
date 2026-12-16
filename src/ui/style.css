@@ -93,12 +93,30 @@ article {
   font-size: 13px;
 }
 .speaker button {
-  margin-left: 6px;
-  padding: 0 6px;
   border-color: transparent;
   background: transparent;
+}
+.speaker .name {
+  padding: 0;
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.speaker .replay {
+  margin-left: 6px;
+  padding: 0 6px;
   color: var(--dim);
   font-size: 11px;
+}
+.role {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
 }
 .translation {
   font-size: var(--font-size);

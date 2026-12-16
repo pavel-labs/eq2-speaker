@@ -1,15 +1,24 @@
 import { useEffect, useState } from 'react';
 import type { Language, Message, Settings, Speech } from '../shared';
+import { getRole } from '../roles';
 import { splitSentences } from '../text';
-import { findPiperVoice, getVoiceId } from '../voices';
+import { findPiperVoice, getDefaultNarrator } from '../voices';
 import { api } from './api';
 
+const NARRATOR_RATE = 0.95;
+
+const TARGET_LOUDNESS = 0.09;
+const MAX_GAIN = 4;
+const ECHO_SECONDS = 1.6;
+
 interface SpeechOptions {
-  piperVoiceId: string | null;
+  // in the order of preference, some of them may not be downloaded yet
+  piperVoiceIds: string[];
   windowsVoice: SpeechSynthesisVoice | null;
   rate: number;
   pitch: number;
   volume: number;
+  echo: number;
 }
 
 const audioContext = new AudioContext();
@@ -35,26 +44,58 @@ export function useWindowsVoices(lang: Language) {
   return voices;
 }
 
-function getPitchOffset(name: string) {
-  let hash = 0;
-  for (const char of name) {
-    hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+// Voices were recorded at different volumes, some are five times louder than others
+function getLoudnessGain(samples: Float32Array) {
+  let sum = 0;
+  let peak = 0;
+  for (const sample of samples) {
+    sum += sample * sample;
+    peak = Math.max(peak, Math.abs(sample));
   }
-  return ((hash % 9) - 4) / 20;
+  const loudness = Math.sqrt(sum / samples.length);
+  if (loudness === 0) return 1;
+  return Math.min(TARGET_LOUDNESS / loudness, 1 / peak, MAX_GAIN);
 }
 
-function playAudio({ samples, sampleRate }: Speech, { pitch, volume }: SpeechOptions) {
-  const buffer = audioContext.createBuffer(1, samples.length, sampleRate);
-  buffer.copyToChannel(samples, 0);
+// Fading noise makes the sound of a large stone hall
+function createEchoEffect() {
+  const { sampleRate } = audioContext;
+  const length = sampleRate * ECHO_SECONDS;
+  const buffer = audioContext.createBuffer(2, length, sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const data = buffer.getChannelData(channel);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3;
+    }
+  }
+  const effect = audioContext.createConvolver();
+  effect.buffer = buffer;
+  effect.connect(audioContext.destination);
+  return effect;
+}
 
+let echoEffect: ConvolverNode | null = null;
+
+function connect(source: AudioNode, target: AudioNode, volume: number) {
   const gain = audioContext.createGain();
   gain.gain.value = volume;
-  gain.connect(audioContext.destination);
+  source.connect(gain).connect(target);
+}
+
+function playAudio({ samples, sampleRate }: Speech, { pitch, volume, echo }: SpeechOptions) {
+  const buffer = audioContext.createBuffer(1, samples.length, sampleRate);
+  buffer.copyToChannel(samples, 0);
 
   const source = audioContext.createBufferSource();
   source.buffer = buffer;
   source.playbackRate.value = pitch;
-  source.connect(gain);
+
+  const loudness = volume * getLoudnessGain(samples);
+  connect(source, audioContext.destination, loudness * (1 - echo / 2));
+  if (echo > 0) {
+    echoEffect ??= createEchoEffect();
+    connect(source, echoEffect, loudness * echo);
+  }
 
   return new Promise<void>((resolve) => {
     source.onended = () => resolve();
@@ -85,11 +126,11 @@ function playWithWindows(text: string, { windowsVoice, rate, pitch, volume }: Sp
 }
 
 async function play(sentences: string[], options: SpeechOptions, currentSession: number) {
-  const { piperVoiceId, rate, pitch } = options;
+  const { piperVoiceIds, rate, pitch } = options;
 
   // Raising the pitch also speeds up the playback, so the speech itself has to be slower
   const synthesize = (text: string | undefined) =>
-    text && piperVoiceId ? api.synthesize(piperVoiceId, text, rate / pitch) : null;
+    text && piperVoiceIds.length > 0 ? api.synthesize(piperVoiceIds, text, rate / pitch) : null;
 
   let nextSpeech = currentSession === session ? synthesize(sentences[0]) : null;
   for (const [index, sentence] of sentences.entries()) {
@@ -112,21 +153,52 @@ export function stopSpeech() {
   stopCurrent = () => {};
 }
 
+function getSpeechOptions({ kind, speaker, lang }: Message, settings: Settings): SpeechOptions {
+  const { rate, pitch, volume } = settings;
+  const windowsVoices = getWindowsVoices(lang);
+  const defaultNarrator = getDefaultNarrator(lang);
+  const findWindowsVoice = (id: string) =>
+    windowsVoices.find(({ voiceURI }) => voiceURI === id) ?? windowsVoices[0] ?? null;
+
+  if (kind === 'quest') {
+    const narrator = findPiperVoice(settings.questVoice, lang, defaultNarrator);
+    return {
+      piperVoiceIds: narrator ? [narrator.id] : [],
+      windowsVoice: findWindowsVoice(settings.questVoice),
+      rate: rate * NARRATOR_RATE,
+      pitch,
+      volume,
+      echo: 0,
+    };
+  }
+
+  if (settings.castNpc || settings.roles[speaker]) {
+    const role = getRole(speaker, lang, settings.roles);
+    return {
+      piperVoiceIds: [role.voice.id, defaultNarrator.id],
+      windowsVoice: findWindowsVoice(settings.voice),
+      rate: rate * role.rate,
+      pitch: pitch * role.pitch,
+      volume,
+      echo: role.echo,
+    };
+  }
+
+  const voice = findPiperVoice(settings.voice, lang);
+  return {
+    piperVoiceIds: voice ? [voice.id] : [],
+    windowsVoice: findWindowsVoice(settings.voice),
+    rate,
+    pitch,
+    volume,
+    echo: 0,
+  };
+}
+
 export function speak(message: Message, settings: Settings) {
   if (!message.translation) return;
 
-  const voiceId = getVoiceId(settings, message.kind);
-  const windowsVoices = getWindowsVoices(message.lang);
-  const isVaried = message.kind === 'npc' && settings.varyNpc;
-
-  const options: SpeechOptions = {
-    piperVoiceId: findPiperVoice(voiceId, message.lang)?.id ?? null,
-    windowsVoice:
-      windowsVoices.find((voice) => voice.voiceURI === voiceId) ?? windowsVoices[0] ?? null,
-    rate: settings.rate,
-    pitch: settings.pitch + (isVaried ? getPitchOffset(message.speaker) : 0),
-    volume: settings.volume,
-  };
+  const options = getSpeechOptions(message, settings);
   const sentences = message.translation.split('\n').flatMap(splitSentences);
   const currentSession = session;
 

@@ -8,7 +8,7 @@ It reads NPC lines from the game log and quest text from a screenshot (OCR). The
 
 Download the installer from [Releases](https://github.com/pavel-labs/eq2-speaker/releases/latest). It isn't signed, so SmartScreen will complain. Later versions are downloaded automatically, you can turn that off in the settings.
 
-On first launch the app downloads a translation model (about 35 MB) and a voice (25–80 MB) for your language.
+On first launch the app downloads a translation model (about 35 MB) and the voices for your language (up to 270 MB).
 
 ## Setup
 
@@ -26,6 +26,12 @@ Run the game windowed or borderless.
 | Ctrl+Alt+H | Hide or show the window                |
 
 New quests are read automatically, once each. If a quest does not fit in the window, scroll down and press the hotkey again: only the new part is read.
+
+## Narrator and voices
+
+A narrator reads the quests, and every NPC has a voice of their own. The voice depends on the name, so it stays the same between sessions. Ogres sound deep, gnomes high, ghosts have an echo.
+
+To change the voice or the character of an NPC, click their name in the list. The narrator is chosen in the settings.
 
 ## Names and terms
 
@@ -55,7 +61,7 @@ Requires Node.js 22.
 npm install
 npm start
 npm test
-npm run test:model  # downloads real models and voices, about 600 MB
+npm run test:model  # downloads real models and voices, about 1 GB
 npm run dist        # Windows installer
 ```
 

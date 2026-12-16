@@ -15,7 +15,7 @@ import {
   type Settings,
 } from '../shared';
 import { applyCorrections } from '../text';
-import { findPiperVoice, getVoiceId } from '../voices';
+import { findPiperVoice, getDefaultNarrator, getPiperVoices } from '../voices';
 import { registerHotkeys } from './hotkeys';
 import { LogWatcher, parseLine } from './log';
 import { stopOcr } from './ocr';
@@ -50,10 +50,13 @@ function startApp() {
 
   const piper = new Piper(getVoicesFolder(dataDir), setStatus);
 
-  async function prepareVoices() {
-    for (const kind of ['npc', 'quest'] as const) {
-      const voice = findPiperVoice(getVoiceId(settings, kind), settings.lang);
-      if (voice) await piper.install(voice);
+  function prepareVoices() {
+    const { lang, voice, questVoice, castNpc } = settings;
+    const narrator = findPiperVoice(questVoice, lang, getDefaultNarrator(lang));
+    const npcVoices = castNpc ? getPiperVoices(lang) : [findPiperVoice(voice, lang)];
+
+    for (const item of [narrator, ...npcVoices]) {
+      if (item) piper.install(item);
     }
   }
 
@@ -130,11 +133,14 @@ function startApp() {
 
     if ('opacity' in patch) overlay.window.setOpacity(settings.opacity);
     if ('folder' in patch) watchLog();
+    if ('lang' in patch) piper.unloadVoices();
     if ('hotkeys' in patch) applyHotkeys();
     if ('lang' in patch || 'engine' in patch || 'ollamaModel' in patch || 'ollamaGpu' in patch) {
       prepareTranslator();
     }
-    if ('lang' in patch || 'voice' in patch || 'questVoice' in patch) prepareVoices();
+    if ('lang' in patch || 'voice' in patch || 'questVoice' in patch || 'castNpc' in patch) {
+      prepareVoices();
+    }
     if ('uiLang' in patch) overlay.send('status', getStatus());
     overlay.send('settings', settings);
   }
@@ -171,7 +177,7 @@ function startApp() {
   }
 
   function resetSettings() {
-    const { folder, lang, uiLang, journal, offer, glossary, corrections, bounds } = settings;
+    const { folder, lang, uiLang, journal, offer, glossary, corrections, roles, bounds } = settings;
     updateSettings({
       ...structuredClone(DEFAULT_SETTINGS),
       folder,
@@ -181,6 +187,7 @@ function startApp() {
       offer,
       glossary,
       corrections,
+      roles,
       bounds,
     });
   }
@@ -216,8 +223,8 @@ function startApp() {
   });
   ipcMain.handle('pull-model', downloadModel);
   ipcMain.handle('test-translation', () => handleLogLine(TEST_LINE));
-  ipcMain.handle('synthesize', (_event, voiceId: string, text: string, speed: number) =>
-    piper.synthesize(voiceId, text, speed),
+  ipcMain.handle('synthesize', (_event, voiceIds: string[], text: string, speed: number) =>
+    piper.synthesize(voiceIds, text, speed),
   );
   ipcMain.handle('install-update', installUpdate);
   ipcMain.handle('quit', () => app.quit());

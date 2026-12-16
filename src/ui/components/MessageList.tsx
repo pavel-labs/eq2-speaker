@@ -1,17 +1,21 @@
-import { useEffect, useRef } from 'react';
-import type { Message } from '../../shared';
+import { useEffect, useRef, useState } from 'react';
+import type { CustomRole } from '../../roles';
+import type { Message, Settings } from '../../shared';
 import { useT } from '../i18nContext';
+import { RoleEditor } from './RoleEditor';
 
 interface Props {
   messages: Message[];
-  showOriginal: boolean;
-  canReplay: boolean;
+  settings: Settings;
+  locked: boolean;
   onReplay: (message: Message) => void;
+  onChangeRole: (name: string, role: CustomRole | null) => void;
 }
 
-export function MessageList({ messages, showOriginal, canReplay, onReplay }: Props) {
+export function MessageList({ messages, settings, locked, onReplay, onChangeRole }: Props) {
   const t = useT();
   const endRef = useRef<HTMLDivElement>(null);
+  const [editedId, setEditedId] = useState<number | null>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
@@ -19,14 +23,29 @@ export function MessageList({ messages, showOriginal, canReplay, onReplay }: Pro
 
   if (messages.length === 0) return <p className="hint">{t('empty')}</p>;
 
+  function renderSpeaker({ id, kind, speaker }: Message) {
+    if (kind === 'quest' || locked) return speaker;
+    return (
+      <button
+        className="name"
+        title={t('role.edit')}
+        aria-expanded={editedId === id}
+        onClick={() => setEditedId(editedId === id ? null : id)}
+      >
+        {speaker}
+      </button>
+    );
+  }
+
   return (
     <>
       {messages.map((message) => (
         <article key={message.id}>
           <div className="speaker">
-            {message.speaker}
-            {canReplay && message.translation && (
+            {renderSpeaker(message)}
+            {!locked && message.translation && (
               <button
+                className="replay"
                 title={t('repeat')}
                 aria-label={`${t('repeat')}: ${message.speaker}`}
                 onClick={() => onReplay(message)}
@@ -35,9 +54,20 @@ export function MessageList({ messages, showOriginal, canReplay, onReplay }: Pro
               </button>
             )}
           </div>
+          {editedId === message.id && !locked && (
+            <RoleEditor
+              name={message.speaker}
+              lang={message.lang}
+              roles={settings.roles}
+              onChange={(role) => onChangeRole(message.speaker, role)}
+              onListen={() => onReplay(message)}
+            />
+          )}
           <div className="translation">{message.translation ?? message.text}</div>
           {!message.translation && <div className="original">{t('noTranslation')}</div>}
-          {message.translation && showOriginal && <div className="original">{message.text}</div>}
+          {message.translation && settings.showOriginal && (
+            <div className="original">{message.text}</div>
+          )}
         </article>
       ))}
       <div ref={endRef} />

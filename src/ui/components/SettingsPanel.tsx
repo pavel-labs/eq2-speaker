@@ -1,6 +1,6 @@
 import { UI_LANGUAGES, type UiLanguage } from '../../i18n';
 import { LANGUAGES, type HotkeyName, type Language, type Settings } from '../../shared';
-import { PIPER_VOICES } from '../../voices';
+import { getDefaultNarrator, getPiperVoices } from '../../voices';
 import { api } from '../api';
 import { useT } from '../i18nContext';
 import { useWindowsVoices } from '../speech';
@@ -33,6 +33,7 @@ interface Props {
 export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
   const t = useT();
   const windowsVoices = useWindowsVoices(settings.lang);
+  const narrator = getDefaultNarrator(settings.lang);
 
   function bind<K extends keyof Settings>(key: K) {
     return {
@@ -42,7 +43,7 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
   }
 
   const voiceOptions = [
-    ...PIPER_VOICES.filter((voice) => voice.lang === settings.lang).map((voice) => ({
+    ...getPiperVoices(settings.lang).map((voice) => ({
       value: voice.id,
       label: `Piper: ${voice.name}`,
     })),
@@ -105,18 +106,28 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
 
       <Section title={t('settings.voice')}>
         <Select
-          label={t('settings.npcVoice')}
-          options={voiceOptions}
-          value={hasVoice(settings.voice) ? settings.voice : voiceOptions[0].value}
-          onChange={(voice) => onChange({ voice })}
-        />
-        <Select
-          label={t('settings.questVoice')}
-          options={[{ value: '', label: t('settings.sameVoice') }, ...voiceOptions]}
+          label={t('settings.narratorVoice')}
+          options={[
+            { value: '', label: t('settings.autoVoice', { name: narrator.name }) },
+            ...voiceOptions,
+          ]}
           value={hasVoice(settings.questVoice) ? settings.questVoice : ''}
           onChange={(questVoice) => onChange({ questVoice })}
         />
-        <p className="hint">{t('settings.voiceHint')}</p>
+        <Checkbox label={t('settings.castNpc')} {...bind('castNpc')} />
+        {settings.castNpc ? (
+          <p className="hint">{t('settings.castHint')}</p>
+        ) : (
+          <>
+            <Select
+              label={t('settings.npcVoice')}
+              options={voiceOptions}
+              value={hasVoice(settings.voice) ? settings.voice : voiceOptions[0].value}
+              onChange={(voice) => onChange({ voice })}
+            />
+            <p className="hint">{t('settings.voiceHint')}</p>
+          </>
+        )}
         <Slider
           label={t('settings.rate')}
           min={0.5}
@@ -141,7 +152,6 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
           format={formatPercent}
           {...bind('volume')}
         />
-        <Checkbox label={t('settings.varyNpc')} {...bind('varyNpc')} />
         <button onClick={onTest}>{t('settings.test')}</button>
       </Section>
 

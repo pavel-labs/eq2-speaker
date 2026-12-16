@@ -1,4 +1,5 @@
 import type { UiLanguage } from './i18n';
+import type { CustomRole } from './roles';
 
 export const LANGUAGES = {
   ru: { name: 'Русский', englishName: 'Russian' },
@@ -46,7 +47,8 @@ export interface Settings {
   rate: number;
   pitch: number;
   volume: number;
-  varyNpc: boolean;
+  castNpc: boolean;
+  roles: Record<string, CustomRole>;
   fontSize: number;
   opacity: number;
   showOriginal: boolean;
@@ -76,7 +78,8 @@ export const DEFAULT_SETTINGS: Settings = {
   rate: 1.1,
   pitch: 1,
   volume: 1,
-  varyNpc: true,
+  castNpc: true,
+  roles: {},
   fontSize: 16,
   opacity: 0.92,
   showOriginal: true,
@@ -128,7 +131,7 @@ export interface Api {
   suspendHotkeys(suspended: boolean): Promise<void>;
   pullModel(): Promise<void>;
   testTranslation(): Promise<void>;
-  synthesize(voiceId: string, text: string, speed: number): Promise<Speech | null>;
+  synthesize(voiceIds: string[], text: string, speed: number): Promise<Speech | null>;
   installUpdate(): Promise<void>;
   quit(): Promise<void>;
   onMessage(callback: (message: Message) => void): void;

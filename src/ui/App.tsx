@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { getT } from '../i18n';
+import type { CustomRole } from '../roles';
 import type { AppInfo, Message, Settings } from '../shared';
 import { api } from './api';
 import { MessageList } from './components/MessageList';
@@ -63,6 +64,16 @@ export function App({ info }: { info: AppInfo }) {
     speak(message, settings);
   }
 
+  function changeRole(name: string, role: CustomRole | null) {
+    const roles = { ...settings.roles };
+    if (role) {
+      roles[name] = role;
+    } else {
+      delete roles[name];
+    }
+    updateSettings({ roles });
+  }
+
   function testTranslation() {
     setShowSettings(false);
     api.testTranslation();
@@ -97,9 +108,10 @@ export function App({ info }: { info: AppInfo }) {
           ) : (
             <MessageList
               messages={messages}
-              showOriginal={settings.showOriginal}
-              canReplay={!locked}
+              settings={settings}
+              locked={locked}
               onReplay={replay}
+              onChangeRole={changeRole}
             />
           )}
         </main>
