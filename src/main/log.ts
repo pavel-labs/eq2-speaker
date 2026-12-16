@@ -2,86 +2,123 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
-// (1700000000)[Mon Jan 01 12:00:00 2024] \aNPC 123 Guard:Guard\/a says to you, "Hello."
-export function parseLine(line: string, { nearby = false } = {}): { speaker: string; text: string } | null {
-  const body = line.replace(/^\(\d+\)\[[^\]]*\]\s*/, '').trim();
-  if (/^\\aPC\b/.test(body)) return null; // other players
+export interface NpcLine {
+  speaker: string;
+  text: string;
+}
+
+// Example: (1700000000)[Mon Jan 01 12:00:00 2024] \aNPC 123 Guard:Guard\/a says to you, "Hello."
+const TIMESTAMP = /^\(\d+\)\[[^\]]*\]\s*/;
+const ENTITY_LINK = /\\a[A-Z]+ [^:]*:([^\\]*)\\\/a/g;
+const COLOR_CODE = /\\#[0-9A-Fa-f]{6}/g;
+const SPEECH = /^(.+?) says( to you)?(?: in [^,"]+)?,\s*"(.+)"$/;
+
+export function parseLine(line: string, includeNearby = false): NpcLine | null {
+  const body = line.replace(TIMESTAMP, '').trim();
+  if (/^\\aPC\b/.test(body)) return null;
+
+  const match = body.replace(ENTITY_LINK, '$1').replace(COLOR_CODE, '').match(SPEECH);
+  if (!match) return null;
+
+  const [, speaker, toPlayer, text] = match;
   const isNpc = /^\\aNPC\b/.test(body);
-  const clean = body
-    .replace(/\\a[A-Z]+ [^:]*:([^\\]*)\\\/a/g, '$1')
-    .replace(/\\#[0-9A-Fa-f]{6}/g, '');
-  const m = clean.match(/^(.+?) says( to you)?(?: in [^,"]+)?,\s*"(.+)"$/);
-  if (!m) return null;
-  if (!m[2] && !(nearby && isNpc)) return null;
-  return { speaker: m[1].trim(), text: m[3].trim() };
+  if (!toPlayer && !(includeNearby && isNpc)) return null;
+
+  return { speaker: speaker.trim(), text: text.trim() };
 }
 
-/** The most recent eq2log_*.txt in the game folder */
-export function findLog(folder: string): string | null {
-  const logsDir = path.join(folder, 'logs');
-  const root = fs.existsSync(logsDir) ? logsDir : folder;
-  let best: { file: string; time: number } | null = null;
-  for (const f of fs.readdirSync(root, { recursive: true, encoding: 'utf8' })) {
-    if (!/^eq2log_.*\.txt$/i.test(path.basename(f))) continue;
-    const file = path.join(root, f);
-    const time = fs.statSync(file).mtimeMs;
-    if (!best || time > best.time) best = { file, time };
+export function findLatestLog(gameFolder: string): string | null {
+  const logsFolder = path.join(gameFolder, 'logs');
+  const root = fs.existsSync(logsFolder) ? logsFolder : gameFolder;
+
+  const logs = fs
+    .readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((name) => /^eq2log_.*\.txt$/i.test(path.basename(name)))
+    .map((name) => path.join(root, name))
+    .map((file) => ({ file, modified: fs.statSync(file).mtimeMs }))
+    .sort((a, b) => b.modified - a.modified);
+
+  return logs[0]?.file ?? null;
+}
+
+function readFrom(file: string, position: number, length: number) {
+  const buffer = Buffer.alloc(length);
+  const fd = fs.openSync(file, 'r');
+  try {
+    const bytesRead = fs.readSync(fd, buffer, 0, length, position);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    fs.closeSync(fd);
   }
-  return best?.file ?? null;
 }
 
-interface WatchOptions {
-  onLine(line: string): void;
-  onFile(file: string | null): void;
-  onError(e: Error): void;
-  readMs?: number;
-  scanMs?: number;
+interface LogWatcherOptions {
+  onLine: (line: string) => void;
+  onFileChange: (file: string | null) => void;
+  onError: (error: unknown) => void;
+  readInterval?: number;
+  scanInterval?: number;
 }
 
-/** Reads new lines and follows the log when the character changes */
-export function watchFolder(folder: string, o: WatchOptions): () => void {
-  let file: string | null | undefined;
-  let pos = 0;
-  let rest = '';
-  let decoder = new StringDecoder('utf8');
-  const reset = (start: number) => {
-    pos = start;
-    rest = '';
-    decoder = new StringDecoder('utf8');
-  };
-  const guard = (fn: () => void) => () => {
+export class LogWatcher {
+  private file: string | null | undefined;
+  private position = 0;
+  private partialLine = '';
+  private decoder = new StringDecoder('utf8');
+  private timers: NodeJS.Timeout[] = [];
+
+  constructor(
+    private folder: string,
+    private options: LogWatcherOptions,
+  ) {}
+
+  start() {
+    const { readInterval = 300, scanInterval = 3000 } = this.options;
+    this.findFile();
+    this.timers = [
+      setInterval(() => this.readNewLines(), readInterval),
+      setInterval(() => this.findFile(), scanInterval),
+    ];
+  }
+
+  stop() {
+    this.timers.forEach(clearInterval);
+  }
+
+  private findFile() {
     try {
-      fn();
-    } catch (e) {
-      o.onError(e as Error);
+      const latest = findLatestLog(this.folder);
+      if (latest === this.file) return;
+
+      this.file = latest;
+      this.seek(latest ? fs.statSync(latest).size : 0);
+      this.options.onFileChange(latest);
+    } catch (error) {
+      this.options.onError(error);
     }
-  };
-  const scan = guard(() => {
-    const found = findLog(folder);
-    if (found === file) return;
-    file = found;
-    reset(file ? fs.statSync(file).size : 0);
-    o.onFile(file);
-  });
-  const read = guard(() => {
-    if (!file) return;
-    const { size } = fs.statSync(file);
-    if (size < pos) reset(0);
-    if (size === pos) return;
-    const buf = Buffer.alloc(size - pos);
-    const fd = fs.openSync(file, 'r');
-    let n: number;
+  }
+
+  private readNewLines() {
+    if (!this.file) return;
     try {
-      n = fs.readSync(fd, buf, 0, buf.length, pos);
-    } finally {
-      fs.closeSync(fd);
+      const { size } = fs.statSync(this.file);
+      if (size < this.position) this.seek(0);
+      if (size === this.position) return;
+
+      const chunk = readFrom(this.file, this.position, size - this.position);
+      this.position += chunk.length;
+
+      const lines = (this.partialLine + this.decoder.write(chunk)).split(/\r?\n/);
+      this.partialLine = lines.pop() ?? '';
+      lines.forEach(this.options.onLine);
+    } catch (error) {
+      this.options.onError(error);
     }
-    pos += n;
-    const lines = (rest + decoder.write(buf.subarray(0, n))).split(/\r?\n/);
-    rest = lines.pop() ?? '';
-    lines.forEach(o.onLine);
-  });
-  scan();
-  const timers = [setInterval(read, o.readMs ?? 300), setInterval(scan, o.scanMs ?? 3000)];
-  return () => timers.forEach((t) => clearInterval(t));
+  }
+
+  private seek(position: number) {
+    this.position = position;
+    this.partialLine = '';
+    this.decoder = new StringDecoder('utf8');
+  }
 }

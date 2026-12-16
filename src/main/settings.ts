@@ -1,46 +1,48 @@
-import fs from 'node:fs';
-import type { UiLang } from '../i18n';
-import { DEFAULTS, LANGS, type Lang, type Settings } from '../shared';
+import type { UiLanguage } from '../i18n';
+import { DEFAULT_SETTINGS, LANGUAGES, type Language, type Settings } from '../shared';
+import { readJson, writeJson } from './utils';
 
-export function readJson<T>(file: string, fallback: T): T {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
+type SavedSettings = Partial<Omit<Settings, 'corrections'>> & {
+  // a plain string in 0.3
+  corrections?: string | Settings['corrections'];
+};
+
+function getUiLanguage(code: string): UiLanguage {
+  if (code === 'pl') return 'pl';
+  return ['ru', 'uk', 'be'].includes(code) ? 'ru' : 'en';
 }
 
-/** Languages for the first launch, based on the Windows locale */
-export function languagesFor(locale: string): { lang: Lang; uiLang: UiLang } {
+export function getDefaultLanguages(locale: string) {
   const code = locale.slice(0, 2).toLowerCase();
-  const lang = code in LANGS ? (code as Lang) : 'ru';
-  return { lang, uiLang: code === 'pl' ? 'pl' : ['ru', 'uk', 'be'].includes(code) ? 'ru' : 'en' };
+  const lang: Language = code in LANGUAGES ? (code as Language) : 'ru';
+  return { lang, uiLang: getUiLanguage(code) };
 }
 
-type Saved = Partial<Omit<Settings, 'corrections'>> & { corrections?: string | Settings['corrections'] };
+export function mergeSettings(saved: SavedSettings | null, locale: string): Settings {
+  const defaults = structuredClone(DEFAULT_SETTINGS);
+  if (!saved) return { ...defaults, ...getDefaultLanguages(locale) };
 
-/** Fills in settings added since the file was saved and migrates the 0.3 format */
-export function mergeSettings(saved: Saved | null, locale: string): Settings {
-  const base = structuredClone(DEFAULTS);
-  if (!saved) return { ...base, ...languagesFor(locale) };
   const { corrections = {}, hotkeys, ...rest } = saved;
   return {
-    ...base, // 0.3 only had Russian, so it stays the default when lang is missing
+    ...defaults,
     ...rest,
-    hotkeys: { ...base.hotkeys, ...hotkeys },
+    hotkeys: { ...defaults.hotkeys, ...hotkeys },
     corrections: typeof corrections === 'string' ? { ru: corrections } : corrections,
   };
 }
 
-export function createSettings(file: string, locale: string) {
-  const value = mergeSettings(readJson<Saved | null>(file, null), locale);
-  const save = () => fs.writeFileSync(file, JSON.stringify(value, null, 2));
-  return {
-    value,
-    save,
-    update(patch: Partial<Settings>) {
-      Object.assign(value, patch);
-      save();
-    },
-  };
+export class SettingsStore {
+  readonly settings: Settings;
+
+  constructor(
+    private file: string,
+    locale: string,
+  ) {
+    this.settings = mergeSettings(readJson(file, null), locale);
+  }
+
+  update(patch: Partial<Settings>) {
+    Object.assign(this.settings, patch);
+    writeJson(this.file, this.settings);
+  }
 }

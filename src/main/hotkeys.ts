@@ -1,17 +1,22 @@
 import { globalShortcut } from 'electron';
 import type { HotkeyName } from '../shared';
 
-/** Registers the shortcuts and returns those already taken by another program */
-export function registerHotkeys(keys: Record<HotkeyName, string>, actions: Record<HotkeyName, () => void>): string[] {
+function register(accelerator: string, action: () => void) {
+  try {
+    return globalShortcut.register(accelerator, action);
+  } catch {
+    return false;
+  }
+}
+
+export function registerHotkeys(
+  hotkeys: Record<HotkeyName, string>,
+  actions: Record<HotkeyName, () => void>,
+): string[] {
   globalShortcut.unregisterAll();
-  return (Object.keys(actions) as HotkeyName[])
-    .filter((name) => {
-      if (!keys[name]) return false;
-      try {
-        return !globalShortcut.register(keys[name], actions[name]);
-      } catch {
-        return true;
-      }
-    })
-    .map((name) => keys[name]);
+
+  const names = Object.keys(actions) as HotkeyName[];
+  return names
+    .filter((name) => hotkeys[name] && !register(hotkeys[name], actions[name]))
+    .map((name) => hotkeys[name]);
 }

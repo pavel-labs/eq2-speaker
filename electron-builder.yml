@@ -1,0 +1,23 @@
+appId: local.eq2speaker
+asar: false
+npmRebuild: false
+publish: null
+electronLanguages:
+  - en-US
+  - pl
+  - ru
+files:
+  - out/**
+  - '!**/*.map'
+  - '!node_modules/onnxruntime-web/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux}/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**'
+  - '!node_modules/@img/sharp*linux*/**'
+win:
+  target: nsis
+  icon: icon.ico
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  artifactName: EQ2-Speaker-Setup-${version}.${ext}

@@ -1,49 +1,59 @@
+const MIN_CONFIDENCE = 70;
+const MIN_WORDS = 8;
+const SEEN_SIMILARITY = 0.6;
+
 export function splitSentences(text: string): string[] {
-  return text.match(/[^.!?]+(?:[.!?]+["']?|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [text];
+  const sentences = text.match(/[^.!?]+(?:[.!?]+["']?|$)/g) ?? [text];
+  return sentences.map((sentence) => sentence.trim()).filter(Boolean);
 }
 
-/** Applies "wrong = right" corrections, one per line */
-export function applyCorrections(text: string, rules: string): string {
-  for (const line of rules.split('\n')) {
-    const i = line.indexOf('=');
-    const from = line.slice(0, i).trim();
-    if (i > 0 && from) text = text.replaceAll(from, line.slice(i + 1).trim());
-  }
-  return text;
+export function applyCorrections(text: string, corrections: string): string {
+  return corrections.split('\n').reduce((result, line) => {
+    const separator = line.indexOf('=');
+    if (separator < 1) return result;
+
+    const from = line.slice(0, separator).trim();
+    const to = line.slice(separator + 1).trim();
+    return from ? result.replaceAll(from, to) : result;
+  }, text);
 }
 
-/** Joins the OCR lines of a paragraph into one text */
 export function joinLines(lines: string[]): string {
-  return lines
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .join('\n')
-    .replace(/([a-z])-\n([a-z])/g, '$1$2')
-    .replace(/\s+/g, ' ')
-    .replace(/(^|\s)\|(?=\s|')/g, '$1I') // common OCR mistake: | instead of I
-    .trim();
+  return (
+    lines
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join('\n')
+      .replace(/([a-z])-\n([a-z])/g, '$1$2')
+      .replace(/\s+/g, ' ')
+      // Tesseract often reads a standalone "I" as "|"
+      .replace(/(^|\s)\|(?=\s|')/g, '$1I')
+      .trim()
+  );
 }
 
-const words = (text: string) => text.toLowerCase().match(/[a-z']+/g) ?? [];
-
-function pairs(text: string): Set<string> {
-  const w = words(text);
-  return new Set(w.slice(1).map((x, i) => `${w[i]} ${x}`));
+function getWords(text: string): string[] {
+  return text.toLowerCase().match(/[a-z']+/g) ?? [];
 }
 
-/** Was this text read before? Compares word pairs, because OCR errors vary and the window may have been scrolled */
-export function isSeen(text: string, seen: string[]): boolean {
-  const now = pairs(text);
-  if (!now.size) return true;
-  return seen.some((old) => {
-    const before = pairs(old);
-    let same = 0;
-    for (const p of now) if (before.has(p)) same++;
-    return same / now.size >= 0.6;
+function getWordPairs(text: string): Set<string> {
+  const words = getWords(text);
+  return new Set(words.slice(1).map((word, index) => `${words[index]} ${word}`));
+}
+
+// OCR output differs slightly on every run, so an exact comparison would not work here
+export function isSeen(text: string, seenTexts: string[]): boolean {
+  const pairs = [...getWordPairs(text)];
+  if (pairs.length === 0) return true;
+
+  return seenTexts.some((seenText) => {
+    const seenPairs = getWordPairs(seenText);
+    const common = pairs.filter((pair) => seenPairs.has(pair));
+    return common.length / pairs.length >= SEEN_SIMILARITY;
   });
 }
 
-/** Rejects random "text" that OCR finds in the game world */
 export function looksLikeQuest(text: string, confidence: number): boolean {
-  return confidence >= 70 && words(text).filter((w) => w.length > 1).length >= 8;
+  const words = getWords(text).filter((word) => word.length > 1);
+  return confidence >= MIN_CONFIDENCE && words.length >= MIN_WORDS;
 }

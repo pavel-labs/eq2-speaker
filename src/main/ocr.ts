@@ -3,66 +3,93 @@ import sharp from 'sharp';
 import { createWorker, PSM, type Worker } from 'tesseract.js';
 import { joinLines } from './text';
 
-export interface OcrResult { paragraphs: string[]; confidence: number }
+const MIN_LINE_CONFIDENCE = 50;
+const MAX_IMAGE_WIDTH = 4000;
+const FINGERPRINT_SIZE = 64;
 
-let worker: Promise<Worker> | null = null;
+interface OcrResult {
+  paragraphs: string[];
+  confidence: number;
+}
 
-function getWorker(): Promise<Worker> {
-  worker ??= createWorker('eng', 1, {
+let workerPromise: Promise<Worker> | null = null;
+
+async function startWorker() {
+  const worker = await createWorker('eng', 1, {
     langPath: path.join(import.meta.dirname, 'tessdata'),
     cacheMethod: 'none',
-  })
-    .then(async (w) => {
-      await w.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
-      return w;
-    })
-    .catch((e) => {
-      worker = null;
-      throw e;
-    });
+  });
+  await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
   return worker;
 }
 
-/** Enlarged dark text on a light background: Tesseract makes fewer mistakes this way */
-async function prepare(png: Buffer): Promise<Buffer> {
+function getWorker() {
+  workerPromise ??= startWorker().catch((error) => {
+    workerPromise = null;
+    throw error;
+  });
+  return workerPromise;
+}
+
+// Tesseract works best with large dark text on a light background
+async function prepareImage(png: Buffer) {
   const { width = 0 } = await sharp(png).metadata();
   const { channels } = await sharp(png).greyscale().stats();
-  const img = sharp(png).removeAlpha().greyscale();
-  if (channels[0].mean < 128) img.negate();
-  return img.resize({ width: Math.min(width * 3, 4000), kernel: 'cubic' }).normalise().png().toBuffer();
+  const isDark = channels[0].mean < 128;
+
+  return sharp(png)
+    .removeAlpha()
+    .greyscale()
+    .negate(isDark)
+    .resize({ width: Math.min(width * 3, MAX_IMAGE_WIDTH), kernel: 'cubic' })
+    .normalise()
+    .png()
+    .toBuffer();
 }
 
 export async function recognize(png: Buffer): Promise<OcrResult> {
-  const w = await getWorker();
-  const { data } = await w.recognize(await prepare(png), {}, { blocks: true, text: false });
-  const paragraphs: string[] = [];
-  let sum = 0;
-  let count = 0;
-  for (const block of data.blocks ?? [])
-    for (const p of block.paragraphs) {
-      const good = p.lines.filter((l) => l.confidence >= 50 && /[a-z]{2}/i.test(l.text));
-      for (const l of good) {
-        sum += l.confidence * l.text.length;
-        count += l.text.length;
-      }
-      const text = joinLines(good.map((l) => l.text));
-      if (text) paragraphs.push(text);
-    }
-  return { paragraphs, confidence: count ? sum / count : 0 };
+  const worker = await getWorker();
+  const image = await prepareImage(png);
+  const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
+
+  const paragraphs = (data.blocks ?? [])
+    .flatMap((block) => block.paragraphs)
+    .map(({ lines }) =>
+      lines.filter((line) => line.confidence >= MIN_LINE_CONFIDENCE && /[a-z]{2}/i.test(line.text)),
+    );
+
+  const lines = paragraphs.flat();
+  const length = lines.reduce((sum, line) => sum + line.text.length, 0);
+  const weighted = lines.reduce((sum, line) => sum + line.confidence * line.text.length, 0);
+
+  return {
+    paragraphs: paragraphs
+      .map((paragraph) => joinLines(paragraph.map((line) => line.text)))
+      .filter(Boolean),
+    confidence: length ? weighted / length : 0,
+  };
 }
 
-/** A tiny image fingerprint, used to skip OCR when nothing has changed */
-export async function fingerprint(png: Buffer): Promise<Buffer> {
-  return sharp(png).removeAlpha().greyscale().resize(64, 64, { fit: 'fill' }).raw().toBuffer();
+export async function getFingerprint(png: Buffer): Promise<Buffer> {
+  return sharp(png)
+    .removeAlpha()
+    .greyscale()
+    .resize(FINGERPRINT_SIZE, FINGERPRINT_SIZE, { fit: 'fill' })
+    .raw()
+    .toBuffer();
 }
 
-export function sameImage(a: Buffer | null, b: Buffer): boolean {
+export function isSameImage(a: Buffer | null, b: Buffer): boolean {
   if (!a || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]);
-  return diff / a.length < 1.5;
+
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) {
+    difference += Math.abs(a[i] - b[i]);
+  }
+  return difference / a.length < 1.5;
 }
 
-export async function stopOcr(): Promise<void> {
-  await (await worker)?.terminate();
+export async function stopOcr() {
+  const worker = await workerPromise;
+  await worker?.terminate();
 }

@@ -1,154 +1,232 @@
 import { app, dialog, globalShortcut, ipcMain } from 'electron';
 import path from 'node:path';
-import { errorText, makeT, type Key, type T, type Vars } from '../i18n';
-import { DEFAULTS, type HotkeyName, type Message, type RegionName, type Settings } from '../shared';
+import {
+  getErrorMessage,
+  getT,
+  type TFunction,
+  type TranslationKey,
+  type TranslationParams,
+} from '../i18n';
+import {
+  DEFAULT_SETTINGS,
+  type HotkeyName,
+  type Message,
+  type RegionName,
+  type Settings,
+} from '../shared';
 import { registerHotkeys } from './hotkeys';
-import { parseLine, watchFolder } from './log';
+import { LogWatcher, parseLine } from './log';
 import { stopOcr } from './ocr';
-import { createOverlay, type Overlay } from './overlay';
-import { createQuests } from './quests';
-import { createSettings } from './settings';
+import { Overlay } from './overlay';
+import { QuestReader } from './quests';
+import { SettingsStore } from './settings';
 import { applyCorrections } from './text';
-import { createTranslator } from './translate';
+import { Translator } from './translator';
 
-const TEST_LINE = '\\aNPC 1 Guard:Guard\\/a says to you, "Greetings, traveler! Bring me ten wolf pelts."';
+const TEST_LINE =
+  '\\aNPC 1 Guard:Guard\\/a says to you, "Greetings, traveler! Bring me ten wolf pelts."';
 
-function start(): Overlay {
+function startApp() {
   const dataDir = app.getPath('userData');
-  const store = createSettings(path.join(dataDir, 'settings.json'), app.getLocale());
-  const settings = store.value;
-  const overlay = createOverlay(settings, (bounds) => store.update({ bounds }));
-  const t: T = (key, vars) => makeT(settings.uiLang)(key, vars);
+  const store = new SettingsStore(path.join(dataDir, 'settings.json'), app.getLocale());
+  const { settings } = store;
+  const overlay = new Overlay(settings, (bounds) => store.update({ bounds }));
+  const t: TFunction = (key, params) => getT(settings.uiLang)(key, params);
 
-  let statusText = '';
-  let renderStatus = () => '';
-  const status = (key: Key, vars: Vars = {}, error?: unknown) => {
-    renderStatus = () => t(key, error === undefined ? vars : { ...vars, error: errorText(error, t) });
-    sendStatus();
-  };
-  const sendStatus = () => {
-    const text = renderStatus();
-    if (text === statusText) return;
-    statusText = text;
-    overlay.send('status', text);
+  let getStatus = () => '';
+  const setStatus = (key: TranslationKey, params: TranslationParams = {}, error?: unknown) => {
+    getStatus = () => t(key, error ? { ...params, error: getErrorMessage(error, t) } : params);
+    overlay.send('status', getStatus());
   };
 
-  // ---------- Translation ----------
-  const translator = createTranslator(dataDir, status, () => settings);
-  const prepareTranslator = () => void translator.prepare().catch((e) => status('stError', {}, e));
+  const translator = new Translator(dataDir, settings, setStatus);
 
-  let pulling = false;
-  async function pullModel() {
-    if (pulling) return;
-    pulling = true;
-    await translator.pull().catch((e) => status('stPullError', {}, e));
-    pulling = false;
+  function prepareTranslator() {
+    translator.prepare().catch((error) => setStatus('status.error', {}, error));
   }
 
-  let nextId = 1;
-  let queue: Promise<unknown> = Promise.resolve(); // messages are shown in the order they arrived
-  function show(msg: Pick<Message, 'kind' | 'speaker' | 'urgent'>, paragraphs: string[]): Promise<boolean> {
-    const result = queue.then(async () => {
-      const { lang } = settings;
-      let translation: string | null = null;
-      try {
-        const out: string[] = [];
-        for (const p of paragraphs) out.push(await translator.translate(p));
-        translation = applyCorrections(out.join('\n'), settings.corrections[lang] ?? '');
-      } catch (e) {
-        status('stTranslateError', {}, e);
+  let nextMessageId = 1;
+  let messageQueue: Promise<unknown> = Promise.resolve();
+
+  async function translateMessage(paragraphs: string[]) {
+    const corrections = settings.corrections[settings.lang] ?? '';
+    try {
+      const translated: string[] = [];
+      for (const paragraph of paragraphs) {
+        translated.push(await translator.translate(paragraph));
       }
-      overlay.send('message', { ...msg, id: nextId++, text: paragraphs.join('\n'), lang, translation } satisfies Message);
+      return applyCorrections(translated.join('\n'), corrections);
+    } catch (error) {
+      setStatus('status.translateError', {}, error);
+      return null;
+    }
+  }
+
+  function showMessage(
+    source: Pick<Message, 'kind' | 'speaker' | 'urgent'>,
+    paragraphs: string[],
+  ): Promise<boolean> {
+    const result = messageQueue.then(async () => {
+      const { lang } = settings;
+      const translation = await translateMessage(paragraphs);
+      const message: Message = {
+        ...source,
+        id: nextMessageId++,
+        text: paragraphs.join('\n'),
+        lang,
+        translation,
+      };
+      overlay.send('message', message);
       return translation !== null;
     });
-    queue = result;
+    messageQueue = result;
     return result;
   }
 
-  // ---------- Log ----------
-  const handleLine = (line: string) => {
-    const msg = parseLine(line, { nearby: settings.nearby });
-    if (msg) void show({ kind: 'npc', speaker: msg.speaker, urgent: false }, [msg.text]);
-  };
-  let stopWatch = () => {};
-  function startWatching() {
-    stopWatch();
-    stopWatch = () => {};
-    if (!settings.folder) return status('stChooseFolder');
-    stopWatch = watchFolder(settings.folder, {
-      onLine: handleLine,
-      onFile: (f) => (f ? status('stWatching', { file: path.basename(f) }) : status('stNoLog')),
-      onError: (e) => status('stLogError', {}, e),
-    });
+  function handleLogLine(line: string) {
+    const npcLine = parseLine(line, settings.nearby);
+    if (!npcLine) return;
+    showMessage({ kind: 'npc', speaker: npcLine.speaker, urgent: false }, [npcLine.text]);
   }
 
-  // ---------- Settings, quests, hotkeys ----------
-  function update(patch: Partial<Settings>) {
+  let logWatcher: LogWatcher | null = null;
+
+  function watchLog() {
+    logWatcher?.stop();
+    logWatcher = null;
+
+    if (!settings.folder) {
+      setStatus('status.chooseFolder');
+      return;
+    }
+    logWatcher = new LogWatcher(settings.folder, {
+      onLine: handleLogLine,
+      onFileChange: (file) => {
+        if (file) {
+          setStatus('status.watching', { file: path.basename(file) });
+        } else {
+          setStatus('status.noLog');
+        }
+      },
+      onError: (error) => setStatus('status.logError', {}, error),
+    });
+    logWatcher.start();
+  }
+
+  function updateSettings(patch: Partial<Settings>) {
     store.update(patch);
-    const changed = (...keys: (keyof Settings)[]) => keys.some((k) => k in patch);
-    if (changed('opacity')) overlay.win.setOpacity(settings.opacity);
-    if (changed('folder')) startWatching();
-    if (changed('hotkeys')) applyHotkeys();
-    if (changed('lang', 'engine', 'ollamaModel', 'ollamaGpu')) prepareTranslator();
-    if (changed('uiLang')) sendStatus();
+
+    if ('opacity' in patch) overlay.window.setOpacity(settings.opacity);
+    if ('folder' in patch) watchLog();
+    if ('hotkeys' in patch) applyHotkeys();
+    if ('lang' in patch || 'engine' in patch || 'ollamaModel' in patch || 'ollamaGpu' in patch) {
+      prepareTranslator();
+    }
+    if ('uiLang' in patch) overlay.send('status', getStatus());
     overlay.send('settings', settings);
   }
 
-  const quests = createQuests({
-    settings, update, overlay, t, status,
+  const questReader = new QuestReader({
+    settings,
+    overlay,
     seenFile: path.join(dataDir, 'seen-quests.json'),
-    show: (speaker, paragraphs, urgent) => show({ kind: 'quest', speaker, urgent }, paragraphs),
+    t,
+    updateSettings,
+    onStatus: setStatus,
+    onQuest: (speaker, paragraphs, urgent) =>
+      showMessage({ kind: 'quest', speaker, urgent }, paragraphs),
   });
 
-  const actions: Record<HotkeyName, () => void> = {
-    quest: () => void quests.readJournal(),
+  const hotkeyActions: Record<HotkeyName, () => void> = {
+    quest: () => questReader.readJournal(),
     skip: () => overlay.send('skip'),
-    lock: overlay.toggleLock,
-    hide: overlay.toggleVisible,
+    lock: () => overlay.toggleLock(),
+    hide: () => overlay.toggleVisibility(),
   };
+
   function applyHotkeys() {
-    const busy = registerHotkeys(settings.hotkeys, actions);
-    if (busy.length) status('stKeysBusy', { keys: busy.join(', ') });
+    const taken = registerHotkeys(settings.hotkeys, hotkeyActions);
+    if (taken.length > 0) setStatus('status.keysBusy', { keys: taken.join(', ') });
   }
 
-  // ---------- Requests from the window ----------
-  ipcMain.handle('init', () => ({ settings, status: statusText }));
-  ipcMain.handle('set', (_e, patch: Partial<Settings>) => update(patch));
-  ipcMain.handle('choose-folder', async () => {
-    const r = await dialog.showOpenDialog(overlay.win, { title: t('folder'), properties: ['openDirectory'] });
-    if (!r.canceled) update({ folder: r.filePaths[0] });
+  async function chooseFolder() {
+    const { canceled, filePaths } = await dialog.showOpenDialog(overlay.window, {
+      title: t('settings.folder'),
+      properties: ['openDirectory'],
+    });
+    if (!canceled) updateSettings({ folder: filePaths[0] });
+  }
+
+  function resetSettings() {
+    const { folder, lang, uiLang, journal, offer, corrections, bounds } = settings;
+    updateSettings({
+      ...structuredClone(DEFAULT_SETTINGS),
+      folder,
+      lang,
+      uiLang,
+      journal,
+      offer,
+      corrections,
+      bounds,
+    });
+  }
+
+  let downloading = false;
+
+  async function downloadModel() {
+    if (downloading) return;
+    downloading = true;
+    try {
+      await translator.downloadModel();
+    } catch (error) {
+      setStatus('status.pullError', {}, error);
+    } finally {
+      downloading = false;
+    }
+  }
+
+  ipcMain.handle('init', () => ({ settings, status: getStatus() }));
+  ipcMain.handle('update-settings', (_event, patch: Partial<Settings>) => updateSettings(patch));
+  ipcMain.handle('reset-settings', resetSettings);
+  ipcMain.handle('choose-folder', chooseFolder);
+  ipcMain.handle('select-region', (_event, name: RegionName) => questReader.selectRegion(name));
+  ipcMain.handle('clear-region', (_event, name: RegionName) => updateSettings({ [name]: null }));
+  ipcMain.handle('read-quest', () => questReader.readJournal());
+  ipcMain.handle('forget-quests', () => questReader.forgetQuests());
+  ipcMain.handle('suspend-hotkeys', (_event, suspended: boolean) => {
+    if (suspended) {
+      globalShortcut.unregisterAll();
+    } else {
+      applyHotkeys();
+    }
   });
-  ipcMain.handle('select-region', async (_e, name: RegionName) => void (await quests.selectRegion(name)));
-  ipcMain.handle('clear-region', (_e, name: RegionName) => update({ [name]: null }));
-  ipcMain.handle('read-quest', () => quests.readJournal());
-  ipcMain.handle('forget-quests', () => quests.forget());
-  ipcMain.handle('reset-settings', () => {
-    const { folder, lang, uiLang, journal, offer, corrections, bounds } = settings; // set up by hand, so keep them
-    update({ ...structuredClone(DEFAULTS), folder, lang, uiLang, journal, offer, corrections, bounds });
-  });
-  ipcMain.handle('suspend-hotkeys', (_e, on: boolean) => (on ? globalShortcut.unregisterAll() : applyHotkeys()));
-  ipcMain.handle('pull-model', () => pullModel());
-  ipcMain.handle('test', () => handleLine(TEST_LINE));
+  ipcMain.handle('pull-model', downloadModel);
+  ipcMain.handle('test-translation', () => handleLogLine(TEST_LINE));
   ipcMain.handle('quit', () => app.quit());
 
   app.on('will-quit', () => {
-    stopWatch();
-    quests.stop();
+    logWatcher?.stop();
+    questReader.stopWatching();
     globalShortcut.unregisterAll();
-    void stopOcr();
+    stopOcr();
   });
 
-  startWatching();
+  watchLog();
   applyHotkeys();
   prepareTranslator();
+  questReader.watchOffers();
+
   return overlay;
 }
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
+if (app.requestSingleInstanceLock()) {
   let overlay: Overlay | undefined;
-  app.on('second-instance', () => overlay?.win.show());
+
+  app.on('second-instance', () => overlay?.window.show());
   app.on('window-all-closed', () => app.quit());
-  void app.whenReady().then(() => (overlay = start()));
+  app.whenReady().then(() => {
+    overlay = startApp();
+  });
+} else {
+  app.quit();
 }

@@ -1,67 +1,79 @@
 import { BrowserWindow, desktopCapturer, ipcMain, screen, type Display } from 'electron';
 import path from 'node:path';
 import { AppError } from '../i18n';
-import type { Bounds, Region } from '../shared';
+import type { Rect, Region } from '../shared';
 
-const findDisplay = (id: string): Display =>
-  screen.getAllDisplays().find((d) => String(d.id) === id) ?? screen.getPrimaryDisplay();
+function findDisplay(id: string): Display {
+  const display = screen.getAllDisplays().find((item) => String(item.id) === id);
+  return display ?? screen.getPrimaryDisplay();
+}
 
-async function grab(display: Display) {
+async function captureDisplay({ id, size, scaleFactor }: Display) {
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: {
-      width: Math.round(display.size.width * display.scaleFactor),
-      height: Math.round(display.size.height * display.scaleFactor),
+      width: Math.round(size.width * scaleFactor),
+      height: Math.round(size.height * scaleFactor),
     },
   });
-  const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
-  if (!source || source.thumbnail.isEmpty()) throw new AppError('errScreen');
+  const source = sources.find((item) => item.display_id === String(id)) ?? sources[0];
+  if (!source || source.thumbnail.isEmpty()) throw new AppError('error.screen');
   return source.thumbnail;
 }
 
-export async function captureRegion(r: Region): Promise<Buffer> {
-  const img = await grab(findDisplay(r.displayId));
-  const { width, height } = img.getSize();
-  return img
-    .crop({
-      x: Math.round(r.x * width),
-      y: Math.round(r.y * height),
-      width: Math.max(1, Math.floor(r.w * width)),
-      height: Math.max(1, Math.floor(r.h * height)),
-    })
-    .toPNG();
+export async function captureRegion(region: Region): Promise<Buffer> {
+  const image = await captureDisplay(findDisplay(region.displayId));
+  const { width, height } = image.getSize();
+  const cropped = image.crop({
+    x: Math.round(region.x * width),
+    y: Math.round(region.y * height),
+    width: Math.max(1, Math.floor(region.w * width)),
+    height: Math.max(1, Math.floor(region.h * height)),
+  });
+  return cropped.toPNG();
 }
 
-export function overlaps(r: Region, b: Bounds): boolean {
-  const d = findDisplay(r.displayId).bounds;
-  const x = d.x + r.x * d.width;
-  const y = d.y + r.y * d.height;
-  return b.x < x + r.w * d.width && b.x + b.width > x && b.y < y + r.h * d.height && b.y + b.height > y;
+export function overlapsRegion(region: Region, rect: Rect): boolean {
+  const { bounds } = findDisplay(region.displayId);
+  const left = bounds.x + region.x * bounds.width;
+  const top = bounds.y + region.y * bounds.height;
+  const right = left + region.w * bounds.width;
+  const bottom = top + region.h * bounds.height;
+
+  return (
+    rect.x < right && rect.x + rect.width > left && rect.y < bottom && rect.y + rect.height > top
+  );
 }
 
-/** Shows a screenshot on which the user draws the area with the mouse */
-export async function pickRegion(near: Bounds, tip: string): Promise<Region | null> {
+export async function pickRegion(near: Rect, tip: string): Promise<Region | null> {
   const display = screen.getDisplayMatching(near);
-  const image = (await grab(display)).toDataURL();
-  const win = new BrowserWindow({
+  const screenshot = await captureDisplay(display);
+
+  const window = new BrowserWindow({
     ...display.bounds,
-    frame: false, resizable: false, movable: false, skipTaskbar: true, enableLargerThanScreen: true,
+    frame: false,
+    resizable: false,
+    movable: false,
+    skipTaskbar: true,
+    enableLargerThanScreen: true,
     backgroundColor: '#000000',
     webPreferences: { preload: path.join(import.meta.dirname, 'preload.cjs') },
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
+  window.setAlwaysOnTop(true, 'screen-saver');
+
   return new Promise((resolve) => {
-    let result: Region | null = null;
-    ipcMain.handle('region-init', () => ({ image, tip }));
-    ipcMain.once('region-done', (_e, rect: Omit<Region, 'displayId'> | null) => {
-      if (rect) result = { displayId: String(display.id), ...rect };
-      win.close();
+    let region: Region | null = null;
+
+    ipcMain.handle('region-init', () => ({ image: screenshot.toDataURL(), tip }));
+    ipcMain.once('region-done', (_event, selected: Omit<Region, 'displayId'> | null) => {
+      if (selected) region = { displayId: String(display.id), ...selected };
+      window.close();
     });
-    win.on('closed', () => {
+    window.on('closed', () => {
       ipcMain.removeHandler('region-init');
       ipcMain.removeAllListeners('region-done');
-      resolve(result);
+      resolve(region);
     });
-    void win.loadFile(path.join(import.meta.dirname, 'region.html'));
+    window.loadFile(path.join(import.meta.dirname, 'region.html'));
   });
 }

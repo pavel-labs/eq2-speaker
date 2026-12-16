@@ -1,62 +1,82 @@
 import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
-import type { Bounds, Settings } from '../shared';
+import type { Rect, Settings } from '../shared';
+import { sleep } from './utils';
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const DEFAULT_SIZE = { width: 560, height: 440 };
+const VISIBLE_MARGIN = 50;
 
-/** The saved window position, if it is still visible on some display */
-function visibleBounds(b: Bounds | null): Partial<Bounds> {
-  const fits = b && screen.getAllDisplays().some(({ workArea: a }) =>
-    b.x < a.x + a.width - 50 && b.x + b.width > a.x + 50 && b.y >= a.y && b.y < a.y + a.height - 50);
-  return fits ? b : { width: 560, height: 440 };
-}
-
-/** The translation window shown on top of the game */
-export function createOverlay(settings: Settings, onClose: (bounds: Bounds) => void) {
-  let locked = false;
-  const win = new BrowserWindow({
-    ...visibleBounds(settings.bounds),
-    minWidth: 440, minHeight: 220,
-    frame: false, alwaysOnTop: true, fullscreenable: false, maximizable: false,
-    backgroundColor: '#14171c',
-    title: 'EQ2 Speaker',
-    webPreferences: {
-      preload: path.join(import.meta.dirname, 'preload.cjs'),
-      autoplayPolicy: 'no-user-gesture-required',
-      backgroundThrottling: false,
-    },
+function isOnScreen({ x, y, width }: Rect) {
+  return screen.getAllDisplays().some(({ workArea }) => {
+    const right = workArea.x + workArea.width;
+    const bottom = workArea.y + workArea.height;
+    return (
+      x < right - VISIBLE_MARGIN &&
+      x + width > workArea.x + VISIBLE_MARGIN &&
+      y >= workArea.y &&
+      y < bottom - VISIBLE_MARGIN
+    );
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
-  win.setOpacity(settings.opacity);
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.on('close', () => onClose(win.getNormalBounds()));
-  void win.loadFile(path.join(import.meta.dirname, 'index.html'));
-
-  const send = (channel: string, data?: unknown) => {
-    if (!win.isDestroyed()) win.webContents.send(channel, data);
-  };
-  return {
-    win,
-    send,
-    toggleLock() {
-      locked = !locked;
-      win.setIgnoreMouseEvents(locked); // clicks pass through to the game
-      send('locked', locked);
-    },
-    toggleVisible() {
-      if (win.isVisible()) win.hide();
-      else win.showInactive();
-    },
-    /** Hides the window while the screen is being captured */
-    async hiddenWhile<T>(fn: () => Promise<T>): Promise<T> {
-      win.setOpacity(0);
-      await sleep(150);
-      try {
-        return await fn();
-      } finally {
-        win.setOpacity(settings.opacity);
-      }
-    },
-  };
 }
-export type Overlay = ReturnType<typeof createOverlay>;
+
+export class Overlay {
+  readonly window: BrowserWindow;
+  private locked = false;
+
+  constructor(
+    private settings: Settings,
+    onClose: (bounds: Rect) => void,
+  ) {
+    const { bounds, opacity } = settings;
+
+    this.window = new BrowserWindow({
+      ...(bounds && isOnScreen(bounds) ? bounds : DEFAULT_SIZE),
+      minWidth: 440,
+      minHeight: 220,
+      frame: false,
+      alwaysOnTop: true,
+      fullscreenable: false,
+      maximizable: false,
+      backgroundColor: '#14171c',
+      title: 'EQ2 Speaker',
+      webPreferences: {
+        preload: path.join(import.meta.dirname, 'preload.cjs'),
+        autoplayPolicy: 'no-user-gesture-required',
+        backgroundThrottling: false,
+      },
+    });
+    this.window.setAlwaysOnTop(true, 'screen-saver');
+    this.window.setOpacity(opacity);
+    this.window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    this.window.on('close', () => onClose(this.window.getNormalBounds()));
+    this.window.loadFile(path.join(import.meta.dirname, 'index.html'));
+  }
+
+  send(channel: string, data?: unknown) {
+    if (!this.window.isDestroyed()) this.window.webContents.send(channel, data);
+  }
+
+  toggleLock() {
+    this.locked = !this.locked;
+    this.window.setIgnoreMouseEvents(this.locked);
+    this.send('locked', this.locked);
+  }
+
+  toggleVisibility() {
+    if (this.window.isVisible()) {
+      this.window.hide();
+    } else {
+      this.window.showInactive();
+    }
+  }
+
+  async hideDuring<T>(task: () => Promise<T>): Promise<T> {
+    this.window.setOpacity(0);
+    await sleep(150);
+    try {
+      return await task();
+    } finally {
+      this.window.setOpacity(this.settings.opacity);
+    }
+  }
+}

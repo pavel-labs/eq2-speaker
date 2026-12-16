@@ -1,0 +1,190 @@
+import { UI_LANGUAGES, type UiLanguage } from '../../i18n';
+import { LANGUAGES, type HotkeyName, type Language, type Settings } from '../../shared';
+import { api } from '../api';
+import { useT } from '../i18nContext';
+import { useVoices } from '../speech';
+import { Checkbox, Section, Select, Slider, TextField } from './fields';
+import { HotkeyField } from './HotkeyField';
+import { RegionField } from './RegionField';
+
+const HOTKEYS: HotkeyName[] = ['quest', 'skip', 'lock', 'hide'];
+
+const languageOptions = Object.entries(LANGUAGES).map(([code, { name }]) => ({
+  value: code as Language,
+  label: name,
+}));
+
+const uiLanguageOptions = Object.entries(UI_LANGUAGES).map(([code, name]) => ({
+  value: code as UiLanguage,
+  label: name,
+}));
+
+const formatPercent = (value: number) => `${Math.round(value * 100)}%`;
+const formatRate = (value: number) => `${value.toFixed(1)}×`;
+
+interface Props {
+  settings: Settings;
+  onChange: (patch: Partial<Settings>) => void;
+  onTest: () => void;
+}
+
+export function SettingsPanel({ settings, onChange, onTest }: Props) {
+  const t = useT();
+  const voices = useVoices(settings.lang);
+
+  function bind<K extends keyof Settings>(key: K) {
+    return {
+      value: settings[key],
+      onChange: (value: Settings[K]) => onChange({ [key]: value }),
+    };
+  }
+
+  function getVoiceOptions(defaultLabel: string) {
+    return [
+      { value: '', label: voices.length > 0 ? defaultLabel : t('settings.noVoice') },
+      ...voices.map((voice) => ({ value: voice.voiceURI, label: voice.name })),
+    ];
+  }
+
+  return (
+    <div className="settings">
+      <Section title={t('settings.languages')}>
+        <Select label={t('settings.targetLang')} options={languageOptions} {...bind('lang')} />
+        {settings.lang !== 'ru' && settings.engine === 'local' && (
+          <p className="hint">{t('settings.bigModel')}</p>
+        )}
+        <Select label={t('settings.uiLang')} options={uiLanguageOptions} {...bind('uiLang')} />
+      </Section>
+
+      <Section title={t('settings.game')}>
+        <div className="row">
+          <span>{t('settings.folder')}</span>
+          <button className="path" title={settings.folder} onClick={() => api.chooseFolder()}>
+            {settings.folder || t('settings.choose')}
+          </button>
+        </div>
+        <Checkbox label={t('settings.speakNpc')} {...bind('speakNpc')} />
+        <Checkbox label={t('settings.nearby')} {...bind('nearby')} />
+      </Section>
+
+      <Section title={t('settings.quests')}>
+        <RegionField name="journal" label={t('settings.journal')} selected={!!settings.journal} />
+        <RegionField name="offer" label={t('settings.offer')} selected={!!settings.offer} />
+        <p className="hint">{t('settings.regionHint')}</p>
+        <Checkbox label={t('settings.autoQuest')} {...bind('autoQuest')} />
+        <Slider
+          label={t('settings.autoInterval')}
+          min={1}
+          max={10}
+          step={1}
+          format={(n) => t('settings.seconds', { n })}
+          {...bind('autoInterval')}
+        />
+        <button onClick={() => api.forgetQuests()}>{t('settings.forget')}</button>
+      </Section>
+
+      <Section title={t('settings.translation')}>
+        <Select
+          label={t('settings.engine')}
+          options={[
+            { value: 'local', label: t('settings.engineLocal') },
+            { value: 'ollama', label: t('settings.engineOllama') },
+          ]}
+          {...bind('engine')}
+        />
+        {settings.engine === 'ollama' && (
+          <>
+            <TextField label={t('settings.model')} {...bind('ollamaModel')} />
+            <Checkbox label={t('settings.gpu')} {...bind('ollamaGpu')} />
+            <button onClick={() => api.pullModel()}>{t('settings.download')}</button>
+            <p className="hint">{t('settings.ollamaHint')}</p>
+          </>
+        )}
+      </Section>
+
+      <Section title={t('settings.voice')}>
+        <Select
+          label={t('settings.npcVoice')}
+          options={getVoiceOptions(t('settings.firstVoice'))}
+          disabled={voices.length === 0}
+          {...bind('voice')}
+        />
+        <Select
+          label={t('settings.questVoice')}
+          options={getVoiceOptions(t('settings.sameVoice'))}
+          disabled={voices.length === 0}
+          {...bind('questVoice')}
+        />
+        <Slider
+          label={t('settings.rate')}
+          min={0.5}
+          max={2.5}
+          step={0.1}
+          format={formatRate}
+          {...bind('rate')}
+        />
+        <Slider
+          label={t('settings.pitch')}
+          min={0.5}
+          max={1.5}
+          step={0.05}
+          format={formatPercent}
+          {...bind('pitch')}
+        />
+        <Slider
+          label={t('settings.volume')}
+          min={0}
+          max={1}
+          step={0.05}
+          format={formatPercent}
+          {...bind('volume')}
+        />
+        <Checkbox label={t('settings.varyNpc')} {...bind('varyNpc')} />
+        <button onClick={onTest}>{t('settings.test')}</button>
+      </Section>
+
+      <Section title={t('settings.view')}>
+        <Slider label={t('settings.fontSize')} min={12} max={30} step={1} {...bind('fontSize')} />
+        <Slider
+          label={t('settings.opacity')}
+          min={0.3}
+          max={1}
+          step={0.05}
+          format={formatPercent}
+          {...bind('opacity')}
+        />
+        <Checkbox label={t('settings.showOriginal')} {...bind('showOriginal')} />
+      </Section>
+
+      <Section title={t('settings.hotkeys')}>
+        {HOTKEYS.map((name) => (
+          <HotkeyField
+            key={name}
+            label={t(`hotkey.${name}`)}
+            value={settings.hotkeys[name]}
+            onChange={(accelerator) =>
+              onChange({ hotkeys: { ...settings.hotkeys, [name]: accelerator } })
+            }
+          />
+        ))}
+      </Section>
+
+      <Section title={t('settings.corrections')}>
+        <label className="hint" htmlFor="corrections">
+          {t('settings.correctionsHint')}
+        </label>
+        <textarea
+          key={settings.lang}
+          id="corrections"
+          rows={4}
+          defaultValue={settings.corrections[settings.lang]}
+          onBlur={(e) =>
+            onChange({ corrections: { ...settings.corrections, [settings.lang]: e.target.value } })
+          }
+        />
+      </Section>
+
+      <button onClick={() => api.resetSettings()}>{t('settings.reset')}</button>
+    </div>
+  );
+}

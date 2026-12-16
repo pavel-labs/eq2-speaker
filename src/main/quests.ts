@@ -1,119 +1,143 @@
-import fs from 'node:fs';
-import type { Key, T, Vars } from '../i18n';
+import type { TFunction, TranslationKey, TranslationParams } from '../i18n';
 import type { RegionName, Settings } from '../shared';
-import { fingerprint, recognize, sameImage } from './ocr';
+import { getFingerprint, isSameImage, recognize } from './ocr';
 import type { Overlay } from './overlay';
-import { captureRegion, overlaps, pickRegion } from './screen';
-import { readJson } from './settings';
+import { captureRegion, overlapsRegion, pickRegion } from './screen';
 import { isSeen, looksLikeQuest } from './text';
+import { readJson, sleep, writeJson } from './utils';
 
-const MAX_SEEN = 500;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MAX_SEEN_QUESTS = 500;
 
-interface Deps {
+interface QuestReaderOptions {
   settings: Settings;
-  update(patch: Partial<Settings>): void;
   overlay: Overlay;
   seenFile: string;
-  t: T;
-  status(key: Key, vars?: Vars, error?: unknown): void;
-  /** Translates and shows the text; false if the translation failed */
-  show(speaker: string, paragraphs: string[], urgent: boolean): Promise<boolean>;
+  t: TFunction;
+  updateSettings: (patch: Partial<Settings>) => void;
+  onStatus: (key: TranslationKey, params?: TranslationParams, error?: unknown) => void;
+  onQuest: (title: string, paragraphs: string[], urgent: boolean) => Promise<boolean>;
 }
 
-/** Reads quests from the screen: the journal on request, the new quest window automatically */
-export function createQuests({ settings, update, overlay, seenFile, t, status, show }: Deps) {
-  let seen = readJson<string[]>(seenFile, []);
-  let picking = false;
-  let reading = false;
-  let stopped = false;
+export class QuestReader {
+  private seen: string[];
+  private busy = false;
+  private watching = false;
+  private previousImage: Buffer | null = null;
+  private processedImage: Buffer | null = null;
 
-  const saveSeen = () => fs.writeFileSync(seenFile, JSON.stringify(seen));
-  const remember = (text: string) => {
-    if (isSeen(text, seen)) return;
-    seen = [...seen, text].slice(-MAX_SEEN);
-    saveSeen();
-  };
+  constructor(private options: QuestReaderOptions) {
+    this.seen = readJson(options.seenFile, []);
+  }
 
-  async function selectRegion(name: RegionName): Promise<boolean> {
-    if (picking) return false;
-    picking = true;
+  async selectRegion(name: RegionName) {
+    if (this.busy) return;
+    this.busy = true;
     try {
-      const region = await overlay.hiddenWhile(() => pickRegion(overlay.win.getBounds(), t('regionTip')));
-      if (!region) return false;
-      update({ [name]: region });
-      await sleep(400); // let the selection window disappear before capturing
-      return true;
-    } catch (e) {
-      status('stError', {}, e);
-      return false;
+      await this.pickRegion(name);
+    } catch (error) {
+      this.options.onStatus('status.error', {}, error);
     } finally {
-      picking = false;
+      this.busy = false;
     }
   }
 
-  async function readJournal(): Promise<void> {
-    if (reading || picking) return;
-    if (!settings.journal && !(await selectRegion('journal'))) return;
-    const region = settings.journal;
-    if (!region) return;
-    reading = true;
+  async readJournal() {
+    if (this.busy) return;
+    this.busy = true;
+
+    const { settings, t, onStatus, onQuest } = this.options;
     try {
-      status('stReading');
-      const capture = () => captureRegion(region);
-      const png = await (overlaps(region, overlay.win.getBounds()) ? overlay.hiddenWhile(capture) : capture());
-      const { paragraphs } = await recognize(png);
-      if (!paragraphs.length) return status('stNoText');
-      remember(paragraphs.join('\n'));
-      if (await show(t('questTitle'), paragraphs, true)) status('stDone');
-    } catch (e) {
-      status('stQuestError', {}, e);
+      if (!settings.journal) await this.pickRegion('journal');
+      if (!settings.journal) return;
+
+      onStatus('status.reading');
+      const { paragraphs } = await recognize(await this.captureJournal(settings.journal));
+      if (paragraphs.length === 0) {
+        onStatus('status.noText');
+        return;
+      }
+      this.remember(paragraphs.join('\n'));
+      if (await onQuest(t('questTitle'), paragraphs, true)) onStatus('status.done');
+    } catch (error) {
+      onStatus('status.questError', {}, error);
     } finally {
-      reading = false;
+      this.busy = false;
     }
   }
 
-  /** Waits until the new quest area changes and settles, then reads it once */
-  async function watchOffers(): Promise<void> {
-    let previous: Buffer | null = null;
-    let done: Buffer | null = null;
-    while (!stopped) {
+  async watchOffers() {
+    const { settings, onStatus } = this.options;
+    this.watching = true;
+
+    while (this.watching) {
       await sleep(settings.autoInterval * 1000);
-      const region = settings.offer;
-      if (stopped || !settings.autoQuest || !region || picking || reading) continue;
-      if (overlay.win.isVisible() && overlaps(region, overlay.win.getBounds())) {
-        status('stOverlap');
-        continue;
-      }
+      if (!settings.autoQuest || this.busy) continue;
       try {
-        const png = await captureRegion(region);
-        const now = await fingerprint(png);
-        const still = sameImage(previous, now);
-        previous = now;
-        if (!still || sameImage(done, now)) continue;
-        done = now;
-        const { paragraphs, confidence } = await recognize(png);
-        const text = paragraphs.join('\n');
-        if (!looksLikeQuest(text, confidence) || isSeen(text, seen)) continue;
-        remember(text);
-        void show(t('newQuestTitle'), paragraphs, false);
-      } catch (e) {
-        status('stAutoError', {}, e);
+        await this.checkOffer();
+      } catch (error) {
+        onStatus('status.autoError', {}, error);
       }
     }
   }
-  void watchOffers();
 
-  return {
-    selectRegion,
-    readJournal,
-    forget() {
-      seen = [];
-      saveSeen();
-      status('stForgotten');
-    },
-    stop() {
-      stopped = true;
-    },
-  };
+  stopWatching() {
+    this.watching = false;
+  }
+
+  forgetQuests() {
+    this.seen = [];
+    writeJson(this.options.seenFile, this.seen);
+    this.options.onStatus('status.forgotten');
+  }
+
+  private async checkOffer() {
+    const { settings, overlay, t, onStatus, onQuest } = this.options;
+    const region = settings.offer;
+    if (!region || !this.watching) return;
+
+    if (overlay.window.isVisible() && overlapsRegion(region, overlay.window.getBounds())) {
+      onStatus('status.overlap');
+      return;
+    }
+
+    const png = await captureRegion(region);
+    const image = await getFingerprint(png);
+    const isStill = isSameImage(this.previousImage, image);
+    this.previousImage = image;
+    if (!isStill || isSameImage(this.processedImage, image)) return;
+    this.processedImage = image;
+
+    const { paragraphs, confidence } = await recognize(png);
+    const text = paragraphs.join('\n');
+    if (!looksLikeQuest(text, confidence) || isSeen(text, this.seen)) return;
+
+    this.remember(text);
+    onQuest(t('newQuestTitle'), paragraphs, false);
+  }
+
+  private async pickRegion(name: RegionName) {
+    const { overlay, t, updateSettings } = this.options;
+    const region = await overlay.hideDuring(() =>
+      pickRegion(overlay.window.getBounds(), t('regionTip')),
+    );
+    if (!region) return;
+
+    updateSettings({ [name]: region });
+    // the selection window stays on screen for a moment after closing
+    await sleep(400);
+  }
+
+  private captureJournal(region: NonNullable<Settings['journal']>) {
+    const { overlay } = this.options;
+    const capture = () => captureRegion(region);
+    return overlapsRegion(region, overlay.window.getBounds())
+      ? overlay.hideDuring(capture)
+      : capture();
+  }
+
+  private remember(text: string) {
+    if (isSeen(text, this.seen)) return;
+    this.seen = [...this.seen, text].slice(-MAX_SEEN_QUESTS);
+    writeJson(this.options.seenFile, this.seen);
+  }
 }

@@ -1,23 +1,43 @@
 import { build } from 'esbuild';
 import fs from 'node:fs';
 
-fs.rmSync('out', { recursive: true, force: true });
-const common = { bundle: true, outdir: 'out', logLevel: 'warning' };
-await Promise.all([
-  build({
-    ...common, entryPoints: { main: 'src/main/main.ts' }, outExtension: { '.js': '.mjs' },
-    platform: 'node', format: 'esm', target: 'node22', packages: 'external',
-  }),
-  build({
-    ...common, entryPoints: { preload: 'src/main/preload.ts' }, outExtension: { '.js': '.cjs' },
-    platform: 'node', format: 'cjs', external: ['electron'],
-  }),
-  build({
-    ...common, entryPoints: { ui: 'src/ui/index.tsx', region: 'src/ui/region.ts' },
-    platform: 'browser', format: 'iife', jsx: 'automatic', minify: true,
-    define: { 'process.env.NODE_ENV': '"production"' },
-  }),
-]);
-for (const f of ['index.html', 'region.html', 'style.css']) fs.copyFileSync(`src/ui/${f}`, `out/${f}`);
-fs.mkdirSync('out/tessdata');
-fs.copyFileSync('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', 'out/tessdata/eng.traineddata.gz');
+const OUT_DIR = 'out';
+const TESSDATA = 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz';
+
+const common = { bundle: true, outdir: OUT_DIR, logLevel: 'warning' };
+
+fs.rmSync(OUT_DIR, { recursive: true, force: true });
+
+await build({
+  ...common,
+  entryPoints: ['src/main/main.ts'],
+  outExtension: { '.js': '.mjs' },
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  packages: 'external',
+});
+
+await build({
+  ...common,
+  entryPoints: ['src/main/preload.ts'],
+  outExtension: { '.js': '.cjs' },
+  platform: 'node',
+  format: 'cjs',
+  external: ['electron'],
+});
+
+await build({
+  ...common,
+  entryPoints: { ui: 'src/ui/index.tsx', region: 'src/ui/region.ts' },
+  platform: 'browser',
+  jsx: 'automatic',
+  minify: true,
+  define: { 'process.env.NODE_ENV': '"production"' },
+});
+
+for (const file of ['index.html', 'region.html', 'style.css']) {
+  fs.copyFileSync(`src/ui/${file}`, `${OUT_DIR}/${file}`);
+}
+fs.mkdirSync(`${OUT_DIR}/tessdata`);
+fs.copyFileSync(TESSDATA, `${OUT_DIR}/tessdata/eng.traineddata.gz`);
