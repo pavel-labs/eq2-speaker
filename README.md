@@ -1,50 +1,54 @@
 # EQ2 Speaker
 
-Окно поверх EverQuest 2: переводит реплики NPC и квесты с английского на русский и читает их вслух. Бесплатно и без ключей: перевод, распознавание текста и голос работают на вашем компьютере.
+An overlay for EverQuest 2 that translates NPC dialogue and quests from English to Russian and reads them aloud. Free, with no API keys: translation, text recognition and speech all run on your computer.
 
-Программа читает только файл лога и снимок выбранной области экрана. В процесс и память игры она не вмешивается.
+The app only reads the game's log file and a screenshot of the screen area you select. It does not touch the game process or its memory.
 
-## Возможности
+## Features
 
-- Реплики NPC из лога переводятся и озвучиваются сразу
-- «▶ Квест» читает квест, открытый в журнале
-- Окно нового квеста переводится и озвучивается само, один раз
-- Настройки: голоса, скорость, высота, громкость, размер текста, прозрачность, горячие клавиши, исправления перевода
+- Translates and voices NPC lines from the log as they appear
+- "▶ Квест" (Quest) button reads the quest currently open in your journal
+- New quest windows are translated and voiced automatically, once per quest
+- Settings for voices, speed, pitch, volume, text size, opacity, hotkeys and translation corrections
 
-## Начало работы
+The interface is in Russian.
 
-1. Запустите программу. При первом запуске скачается модель перевода, дальше интернет не нужен.
-2. В настройках выберите папку EverQuest II, а в игре введите `/log`.
-3. Откройте журнал квестов, нажмите «Выделить на экране» и обведите текст. То же сделайте для окна нового квеста.
+## Getting started
 
-Игру запускайте в окне или в окне без рамки. Не закрывайте окном программы область нового квеста.
+1. Start the app. The translation model is downloaded on first launch; after that no internet connection is needed.
+2. Choose your EverQuest II folder in the settings and type `/log` in the game.
+3. Open the quest journal, click «Выделить на экране» (Select on screen) and draw a box around the text. Do the same for the new quest window.
 
-Если нет голоса: Параметры Windows → Время и язык → Речь → Добавить голоса → Русский, затем перезапустите программу.
+Run the game in windowed or borderless mode, and keep the overlay off the new quest area.
 
-| Клавиши по умолчанию | Действие |
+If there is no voice, add a Russian one in Windows Settings → Time & language → Speech, then restart the app.
+
+| Default hotkey | Action |
 |---|---|
-| Ctrl+Alt+Q | прочитать открытый квест |
-| Ctrl+Alt+S | прервать речь |
-| Ctrl+Alt+T | закрепить окно, клики проходят в игру |
-| Ctrl+Alt+H | скрыть или показать окно |
+| Ctrl+Alt+Q | Read the open quest |
+| Ctrl+Alt+S | Stop speaking |
+| Ctrl+Alt+T | Lock the overlay and let clicks through to the game |
+| Ctrl+Alt+H | Hide or show the overlay |
 
-## Ограничения
+## Limitations
 
-- Читается только видимая часть квеста: длинный текст нужно прокрутить и нажать кнопку ещё раз.
-- Если передвинуть окно квеста в игре, область нужно выбрать заново.
+- Only the visible part of a quest is read. Scroll long text and press the button again.
+- If you move the quest window in the game, select its area again.
+- The local model is small, so names and game terms are sometimes mistranslated.
 
-## Разработка
+## Development
 
-TypeScript, Electron, React, Tesseract.js, Transformers.js. Нужен Node.js 22.
+Built with TypeScript, Electron, React, Tesseract.js and Transformers.js. Requires Node.js 22.
 
     npm install
-    npm start            # запуск
-    npm test             # тесты
-    npm run typecheck    # проверка типов
-    npm run dist         # установщик для Windows в папке dist
+    npm start            # run the app
+    npm test             # unit tests
+    npm run test:model   # check the real translation model (downloads it)
+    npm run typecheck    # type check
+    npm run dist         # build the Windows installer into dist/
 
-- `src/main`: лог, снимок экрана, OCR, перевод, окно
-- `src/ui`: интерфейс и озвучка
-- `src/shared.ts`: настройки и типы обмена между процессами
+- `src/main`: log, screen capture, OCR, translation, window
+- `src/ui`: interface and speech
+- `src/shared.ts`: settings and types shared between processes
 
-Неофициальный фанатский проект, не связан с Daybreak Game Company.
+Unofficial fan project, not affiliated with Daybreak Game Company.
