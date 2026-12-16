@@ -1,6 +1,9 @@
 # EQ2 Speaker
 
-Overlay for EverQuest II and Dungeons & Dragons Online that translates NPC dialogue and quests from English and reads them aloud. Supports Russian, Polish, Ukrainian, German, Spanish and French. Everything runs locally, no API keys needed.
+Overlay for EverQuest II and Dungeons & Dragons Online that translates NPC dialogue and quests from English and reads them aloud. Everything runs locally, no API keys needed.
+
+- **Interface:** English, Polish and Russian.
+- **Translation and voices:** Russian, Polish, Ukrainian, German, Spanish and French.
 
 It reads the EverQuest II chat log and takes text from the screen (OCR). The game process is never touched.
 
