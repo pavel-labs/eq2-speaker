@@ -212,3 +212,7 @@ footer {
   color: var(--dim);
   border-top: 1px solid var(--line);
 }
+
+input[type='checkbox'] {
+  flex-shrink: 0;
+}

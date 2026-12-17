@@ -84,8 +84,16 @@ async function loadEngine(): Promise<Engine> {
   });
 }
 
-function readModelFile(folder: string, { parts }: ModelFile) {
-  return Buffer.concat(parts.map((part) => fs.readFileSync(path.join(folder, part.path))));
+function readModel(folder: string) {
+  const read = (file: string) => fs.readFileSync(path.join(folder, file));
+
+  // Packages from npm keep the model in several parts
+  if (fs.existsSync(path.join(folder, 'manifest.json'))) {
+    const { files } = JSON.parse(read('manifest.json').toString()) as Manifest;
+    const readParts = ({ parts }: ModelFile) => Buffer.concat(parts.map((part) => read(part.path)));
+    return { weights: readParts(files.model), vocabulary: readParts(files.vocab) };
+  }
+  return { weights: read('model.bin'), vocabulary: read('vocab.spm') };
 }
 
 export class Bergamot {
@@ -108,18 +116,17 @@ export class Bergamot {
     this.model = null;
     this.folder = '';
 
-    const manifest = path.join(folder, 'manifest.json');
-    const { files } = JSON.parse(fs.readFileSync(manifest, 'utf8')) as Manifest;
+    const { weights, vocabulary } = readModel(folder);
 
     const vocabularies = new this.engine.AlignedMemoryList();
-    vocabularies.push_back(this.copyToMemory(readModelFile(folder, files.vocab), 64));
+    vocabularies.push_back(this.copyToMemory(vocabulary, 64));
 
     // An empty shortlist means the full vocabulary. The bundled one drops too many good words.
     const shortlist = new this.engine.AlignedMemory(0, 64);
 
     this.model = new this.engine.TranslationModel(
       MODEL_CONFIG,
-      this.copyToMemory(readModelFile(folder, files.model), 256),
+      this.copyToMemory(weights, 256),
       shortlist,
       vocabularies,
       null,

@@ -5,6 +5,7 @@ export const LANGUAGES = {
   ru: { name: 'Русский', englishName: 'Russian' },
   pl: { name: 'Polski', englishName: 'Polish' },
   uk: { name: 'Українська', englishName: 'Ukrainian' },
+  cs: { name: 'Čeština', englishName: 'Czech' },
   de: { name: 'Deutsch', englishName: 'German' },
   es: { name: 'Español', englishName: 'Spanish' },
   fr: { name: 'Français', englishName: 'French' },

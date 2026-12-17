@@ -5,7 +5,10 @@ describe('getDefaultLanguages', () => {
   it.each([
     ['pl', { lang: 'pl', uiLang: 'pl' }],
     ['ru-RU', { lang: 'ru', uiLang: 'ru' }],
-    ['de', { lang: 'de', uiLang: 'en' }],
+    ['de', { lang: 'de', uiLang: 'de' }],
+    ['cs-CZ', { lang: 'cs', uiLang: 'cs' }],
+    ['be-BY', { lang: 'ru', uiLang: 'be' }],
+    ['it', { lang: 'ru', uiLang: 'en' }],
     ['en-US', { lang: 'ru', uiLang: 'en' }],
   ])('%s', (locale, expected) => {
     expect(getDefaultLanguages(locale)).toEqual(expected);

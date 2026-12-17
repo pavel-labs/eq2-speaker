@@ -6,7 +6,7 @@ import { installArchive } from '../../src/main/downloads';
 import { getPiperArchive } from '../../src/main/speech/piperModels';
 import { synthesize } from '../../src/main/speech/synthesizer';
 import { Bergamot } from '../../src/main/translation/bergamot';
-import { TRANSLATION_MODELS } from '../../src/main/translation/models';
+import { installModel } from '../../src/main/translation/models';
 import { protectCreature, simplify } from '../../src/main/translation/terms';
 import { LANGUAGES, type Language } from '../../src/shared';
 import { getDefaultNarrator, getPiperVoices } from '../../src/voices';
@@ -21,6 +21,7 @@ const EXPECTED: Record<Language, RegExp> = {
   ru: /охранник.* Бо/i,
   pl: /strażnik.* Bo/i,
   uk: /охорон.* Бо/i,
+  cs: /stráž.* Bo/i,
   de: /Wache.* Bo/i,
   es: /guardia.* Bo/i,
   fr: /garde.* Bo/i,
@@ -31,7 +32,7 @@ describe.each(Object.keys(LANGUAGES) as Language[])('%s', (lang) => {
     'translates and reads a quest',
     async () => {
       const modelFolder = path.join(dataDir, 'translation', lang);
-      await installArchive(TRANSLATION_MODELS[lang], modelFolder, () => {});
+      await installModel(lang, modelFolder, () => {});
       bergamot.loadModel(modelFolder);
 
       const translation = bergamot.translate(

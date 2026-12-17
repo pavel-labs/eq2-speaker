@@ -1,8 +1,9 @@
-import type { Archive } from '../downloads';
+import type { Download } from '../downloads';
 
 const BASE_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models';
 
 const INTEGRITY: Record<string, string> = {
+  'cs_CZ-jirka-medium': 'sha256-Mhqv2D3Ymz1bLDbFiY4HENT0cvPBkct/c5Aaibf4U58=',
   'de_DE-eva_k-x_low': 'sha256-2uyGWEVtjl7HFJcvLlpx+KhNWLl02zlvTq6s4N8GRVo=',
   'de_DE-karlsson-low': 'sha256-W6IxrwWXRqwgUsm31+rxFuBwA9xpSAZqtPQJUdyiYK8=',
   'de_DE-kerstin-low': 'sha256-S/4SHV9pCjuHrOzXrh5wtI9Fic5q6fRaGAnm6xn62Xs=',
@@ -23,6 +24,6 @@ const INTEGRITY: Record<string, string> = {
   'uk_UA-lada-x_low': 'sha256-eiIo8kkpnRkBbNbKFwv2kW+GZCMby9nmH0R7hhoDnPU=',
 };
 
-export function getPiperArchive(model: string): Archive {
+export function getPiperArchive(model: string): Download {
   return { url: `${BASE_URL}/vits-piper-${model}.tar.bz2`, integrity: INTEGRITY[model] };
 }

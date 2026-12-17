@@ -1,4 +1,4 @@
-import type { UiLanguage } from '../i18n';
+import { UI_LANGUAGES, type UiLanguage } from '../i18n';
 import { DEFAULT_SETTINGS, LANGUAGES, type Language, type Settings } from '../shared';
 import { readJson, writeJson } from './utils';
 
@@ -7,15 +7,11 @@ type SavedSettings = Partial<Omit<Settings, 'corrections'>> & {
   corrections?: string | Settings['corrections'];
 };
 
-function getUiLanguage(code: string): UiLanguage {
-  if (code === 'pl') return 'pl';
-  return ['ru', 'uk', 'be'].includes(code) ? 'ru' : 'en';
-}
-
 export function getDefaultLanguages(locale: string) {
   const code = locale.slice(0, 2).toLowerCase();
   const lang: Language = code in LANGUAGES ? (code as Language) : 'ru';
-  return { lang, uiLang: getUiLanguage(code) };
+  const uiLang: UiLanguage = code in UI_LANGUAGES ? (code as UiLanguage) : 'en';
+  return { lang, uiLang };
 }
 
 export function mergeSettings(saved: SavedSettings | null, locale: string): Settings {

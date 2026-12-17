@@ -2,8 +2,8 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { AppError, type TranslationKey, type TranslationParams } from '../../i18n';
 import { LANGUAGES, type Language } from '../../shared';
-import { installArchive, isInstalled } from '../downloads';
-import { TRANSLATION_MODELS } from './models';
+import { isInstalled } from '../downloads';
+import { installModel } from './models';
 import type { TranslationRequest, TranslationResponse } from './worker';
 
 type OnStatus = (key: TranslationKey, params?: TranslationParams) => void;
@@ -51,7 +51,7 @@ export class LocalModel {
     let install = this.installs.get(lang);
     if (!install) {
       const { name } = LANGUAGES[lang];
-      install = installArchive(TRANSLATION_MODELS[lang], folder, (n) =>
+      install = installModel(lang, folder, (n) =>
         this.onStatus('status.downloading', { name, n }),
       ).finally(() => this.installs.delete(lang));
       this.installs.set(lang, install);
