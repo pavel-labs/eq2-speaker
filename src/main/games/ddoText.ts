@@ -1,6 +1,5 @@
-import { joinLines } from './text';
+import { fixCapitals, formatName, isUpperCase, joinLines, mergeSplitSentences } from '../../text';
 
-const REPEAT_SIMILARITY = 0.8;
 const REPLY_GAP = 1.6;
 const FULL_LINE_SHARE = 0.75;
 
@@ -34,19 +33,6 @@ export function fixPronoun(text: string): string {
     );
 }
 
-function formatName(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/(?<![a-z'])[a-z]|(?<=(?<![a-z])[a-z]')[a-z]/g, (letter) => letter.toUpperCase())
-    .replace(/(?<= )(?:Of|The|And)(?= )/g, (word) => word.toLowerCase());
-}
-
-function isUpperCase(text: string): boolean {
-  const letters = text.match(/[a-z]/gi) ?? [];
-  const capitals = text.match(/[A-Z]/g) ?? [];
-  return letters.length >= 2 && capitals.length / letters.length >= 0.8;
-}
-
 function joinGroups(
   lines: DialogLine[],
   isContinued: (line: DialogLine, previous: DialogLine) => boolean,
@@ -78,7 +64,9 @@ export function parseDialog(lines: DialogLine[]): Dialog | null {
 
   return {
     speaker: formatName(joinLines([lines[nameIndex].text])),
-    paragraphs: joinGroups(npcLines, (line, previous) => line.paragraph === previous.paragraph),
+    paragraphs: mergeSplitSentences(
+      joinGroups(npcLines, (line, previous) => line.paragraph === previous.paragraph),
+    ),
     // An arrow in front of the selected reply is recognized as random characters
     replies: replies.map((reply) => reply.replace(/^[^a-z("'[]+/i, '')).filter(Boolean),
   };
@@ -113,22 +101,5 @@ export function cleanJournal(paragraphs: string[]): string[] {
     .filter((paragraph) => !/^(?:LFG|Share|Abandon|Quest Details|)$/i.test(paragraph))
     .filter((paragraph) => !/^(?:Bestowed by|In|Contact):/.test(paragraph))
     .map((paragraph) => paragraph.replace(/^Adventure Notes:/, 'Note:'))
-    .map((paragraph) => (isUpperCase(paragraph) ? `${formatName(paragraph)}.` : paragraph));
-}
-
-// OCR output differs a little on every run
-export function isRepeat(text: string, previousText: string): boolean {
-  const words = text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
-  const previousWords = previousText.toLowerCase().match(/[a-z0-9']+/g) ?? [];
-  const length = Math.max(words.length, previousWords.length);
-  if (length === 0) return true;
-
-  const unmatched = [...previousWords];
-  const common = words.filter((word) => {
-    const index = unmatched.indexOf(word);
-    if (index < 0) return false;
-    unmatched.splice(index, 1);
-    return true;
-  });
-  return common.length / length >= REPEAT_SIMILARITY;
+    .map(fixCapitals);
 }

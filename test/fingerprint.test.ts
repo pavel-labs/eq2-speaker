@@ -1,6 +1,11 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { getTextFingerprint, hasText, isSameText } from '../src/main/fingerprint';
+import {
+  getPageFingerprint,
+  getWindowFingerprint,
+  hasText,
+  isSameText,
+} from '../src/main/fingerprint';
 
 const WIDTH = 500;
 const HEIGHT = 600;
@@ -26,10 +31,10 @@ async function drawGame(shift: number, text?: string) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">
     <rect width="100%" height="100%" fill="#2a1c1a"/>${drawStones(shift)}${dialog}</svg>`;
   const png = await sharp(Buffer.from(svg)).png().toBuffer();
-  return getTextFingerprint(png);
+  return getWindowFingerprint(png);
 }
 
-describe('text fingerprint', () => {
+describe('window fingerprint', () => {
   it('finds text only when the dialog is open', async () => {
     expect(hasText(await drawGame(0))).toBe(false);
     expect(hasText(await drawGame(0, 'Will you help me, stranger?'))).toBe(true);
@@ -45,5 +50,28 @@ describe('text fingerprint', () => {
     const first = await drawGame(0, 'Will you help me, stranger?');
     const second = await drawGame(0, 'Thank you! Hurry.');
     expect(isSameText(first, second)).toBe(false);
+  });
+});
+
+describe('page fingerprint', () => {
+  async function drawPage(background: string, color: string, text: string) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="110">
+      <rect width="100%" height="100%" fill="${background}"/>
+      <text x="12" y="40" font-size="18" font-family="sans-serif" fill="${color}">${text}</text></svg>`;
+    return getPageFingerprint(await sharp(Buffer.from(svg)).png().toBuffer());
+  }
+
+  it.each([
+    ['dark text on parchment', '#d8c49a', '#3a2a18'],
+    ['light text on a dark window', '#14161c', '#e8e6df'],
+  ])('%s', async (_name, background, color) => {
+    const first = await drawPage(background, color, 'Will you help me, stranger?');
+    const same = await drawPage(background, color, 'Will you help me, stranger?');
+    const other = await drawPage(background, color, 'Thank you! Hurry.');
+
+    expect(hasText(first)).toBe(true);
+    expect(isSameText(first, same)).toBe(true);
+    expect(isSameText(first, other)).toBe(false);
+    expect(hasText(await drawPage(background, color, ''))).toBe(false);
   });
 });

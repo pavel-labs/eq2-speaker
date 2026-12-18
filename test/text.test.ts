@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   applyCorrections,
   compareQuests,
+  fixCapitals,
+  isRepeat,
   isSeen,
   joinLines,
+  looksLikeDialog,
   looksLikeQuest,
+  mergeSplitSentences,
   splitSentences,
 } from '../src/text';
 
@@ -89,5 +93,56 @@ describe('applyCorrections', () => {
   it('replaces words and skips invalid lines', () => {
     const corrections = 'Кинос = Кейнос\n\ninvalid line';
     expect(applyCorrections('Иди в Кинос', corrections)).toBe('Иди в Кейнос');
+  });
+});
+
+describe('isRepeat', () => {
+  it('allows small recognition mistakes', () => {
+    const text = 'I will wait for you near the old mill until the morning';
+    expect(isRepeat(text.replace('mill', 'mi11'), text)).toBe(true);
+  });
+
+  it('notices another text, even a short one', () => {
+    expect(isRepeat('Yes.', 'No.')).toBe(false);
+    expect(isRepeat('Hello there, friend.', '')).toBe(false);
+    expect(
+      isRepeat('I will wait for you. Bring the key and the map.', 'I will wait for you.'),
+    ).toBe(false);
+  });
+});
+
+describe('fixCapitals', () => {
+  it.each([
+    ['THE LOST CARAVAN', 'The Lost Caravan.'],
+    ['HALT!', 'Halt!'],
+    [
+      'I HAVE WAITED HERE FOR YOU ALL NIGHT. BRING THE KEY!',
+      'I have waited here for you all night. Bring the key!',
+    ],
+    ['Bring the key to Mira.', 'Bring the key to Mira.'],
+  ])('%s', (text, expected) => {
+    expect(fixCapitals(text)).toBe(expected);
+  });
+});
+
+describe('looksLikeDialog', () => {
+  it('accepts short lines and rejects noise', () => {
+    expect(looksLikeDialog('Follow me.', 90)).toBe(true);
+    expect(looksLikeDialog('ae', 90)).toBe(false);
+    expect(looksLikeDialog('wall of random stones', 40)).toBe(false);
+  });
+});
+
+describe('mergeSplitSentences', () => {
+  it('joins a sentence that was divided into two paragraphs', () => {
+    expect(mergeSplitSentences(['He went into the old', 'mine today.', 'Find him.'])).toEqual([
+      'He went into the old mine today.',
+      'Find him.',
+    ]);
+  });
+
+  it('keeps titles and finished sentences apart', () => {
+    const paragraphs = ['The Lost Brother', 'Find him in the mine.', 'and come back'];
+    expect(mergeSplitSentences(paragraphs)).toEqual(paragraphs);
   });
 });

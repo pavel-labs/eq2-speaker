@@ -12,13 +12,16 @@ const MIN_CELL_CHANGE = 25;
 const MIN_CHANGED_CELLS = 12;
 const MIN_CHANGED_SHARE = 0.1;
 const GOLD_DIFFERENCE = 25;
+const BRIGHTNESS_STEPS = 16;
+const MIN_CONTRAST = 70;
 
 // Small copy of a picture, good enough to notice that something has changed
 export type Fingerprint = Uint8Array;
 
-function isBright(red: number, green: number, blue: number) {
-  return Math.max(red, green, blue) >= BRIGHT_LEVEL;
-}
+type BrightnessFunction = (red: number, green: number, blue: number) => number;
+type PixelTest = (red: number, green: number, blue: number) => boolean;
+
+const isBright: PixelTest = (...color) => Math.max(...color) >= BRIGHT_LEVEL;
 
 async function getPixels(png: Buffer) {
   const { data, info } = await sharp(png)
@@ -54,31 +57,60 @@ function getDarkShare(cell: number, dark: Float32Array) {
   return sum / count;
 }
 
-// Counts only text on a dark window, so movement in the game around it does not matter
-export async function getTextFingerprint(png: Buffer): Promise<Fingerprint> {
-  const { data, width, height } = await getPixels(png);
-  const text = new Float32Array(SIZE * SIZE);
-  const dark = new Float32Array(SIZE * SIZE);
+type Pixels = Awaited<ReturnType<typeof getPixels>>;
+
+// Divides the picture into cells and counts the matching pixels in each of them
+function getShares({ data, width, height }: Pixels, test: PixelTest): Float32Array {
+  const shares = new Float32Array(SIZE * SIZE);
   const cellArea = (width * height) / (SIZE * SIZE);
 
   for (let y = 0; y < height; y++) {
     const row = Math.floor((y * SIZE) / height) * SIZE;
     for (let x = 0; x < width; x++) {
-      const cell = row + Math.floor((x * SIZE) / width);
       const i = (y * width + x) * 3;
-      const [red, green, blue] = [data[i], data[i + 1], data[i + 2]];
-      if (isBright(red, green, blue)) text[cell] += 1 / cellArea;
-      if (Math.max(red, green, blue) < DARK_LEVEL) dark[cell] += 1 / cellArea;
+      if (!test(data[i], data[i + 1], data[i + 2])) continue;
+      shares[row + Math.floor((x * SIZE) / width)] += 1 / cellArea;
     }
   }
+  return shares;
+}
+
+const toByte = (share: number) => Math.min(255, Math.round(share * 255));
+
+// Counts only text on a dark window, so movement in the game around it does not matter
+export async function getWindowFingerprint(png: Buffer): Promise<Fingerprint> {
+  const pixels = await getPixels(png);
+  const text = getShares(pixels, isBright);
+  const dark = getShares(pixels, (...color) => Math.max(...color) < DARK_LEVEL);
 
   // Letters are thin, so there is always something dark between and around them
   const isLetter = (cell: number) =>
     dark[cell] >= MIN_GAP_SHARE && getDarkShare(cell, dark) >= MIN_DARK_SHARE;
 
-  return Uint8Array.from(text, (share, cell) =>
-    share > 0 && isLetter(cell) ? Math.min(255, Math.round(share * 255)) : 0,
+  return Uint8Array.from(text, (share, cell) => (share > 0 && isLetter(cell) ? toByte(share) : 0));
+}
+
+const getBrightness: BrightnessFunction = (red, green, blue) =>
+  0.3 * red + 0.59 * green + 0.11 * blue;
+
+// Counts everything that stands out from the most common brightness, light or dark
+export async function getPageFingerprint(png: Buffer): Promise<Fingerprint> {
+  const pixels = await getPixels(png);
+  const { data } = pixels;
+  const histogram = new Uint32Array(BRIGHTNESS_STEPS);
+  for (let i = 0; i < data.length; i += 3) {
+    histogram[
+      Math.floor((getBrightness(data[i], data[i + 1], data[i + 2]) * BRIGHTNESS_STEPS) / 256)
+    ] += 1;
+  }
+  const step = histogram.indexOf(Math.max(...histogram));
+  const background = ((step + 0.5) * 256) / BRIGHTNESS_STEPS;
+
+  const text = getShares(
+    pixels,
+    (...color) => Math.abs(getBrightness(...color) - background) >= MIN_CONTRAST,
   );
+  return Uint8Array.from(text, toByte);
 }
 
 const countText = (fingerprint: Fingerprint) => fingerprint.filter((value) => value > 0).length;

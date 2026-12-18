@@ -18,22 +18,34 @@ import { RegionField } from './RegionField';
 
 const REGIONS: Record<Game, [RegionName, TranslationKey][]> = {
   eq2: [
-    ['journal', 'settings.journal'],
-    ['offer', 'settings.offer'],
+    ['eq2.journal', 'settings.journal'],
+    ['eq2.offer', 'settings.offer'],
   ],
   ddo: [
-    ['dialog', 'settings.dialog'],
-    ['chat', 'settings.chat'],
-    ['ddoJournal', 'settings.journal'],
+    ['ddo.dialog', 'settings.dialog'],
+    ['ddo.chat', 'settings.chat'],
+    ['ddo.journal', 'settings.journal'],
+  ],
+  other: [
+    ['other.dialog', 'settings.otherDialog'],
+    ['other.name', 'settings.otherName'],
+    ['other.journal', 'settings.journal'],
   ],
 };
 
-const HOTKEYS: HotkeyName[] = ['quest', 'skip', 'lock', 'hide'];
+const HINTS: Record<Game, TranslationKey> = {
+  eq2: 'settings.regionHint',
+  ddo: 'settings.ddoHint',
+  other: 'settings.otherHint',
+};
 
-const gameOptions = Object.entries(GAMES).map(([id, name]) => ({
-  value: id as Game,
-  label: name,
-}));
+const AUTO_LABELS: Record<Game, TranslationKey> = {
+  eq2: 'settings.autoQuest',
+  ddo: 'settings.autoDialog',
+  other: 'settings.autoText',
+};
+
+const HOTKEYS: HotkeyName[] = ['quest', 'skip', 'lock', 'hide'];
 
 const languageOptions = Object.entries(LANGUAGES).map(([code, { name }]) => ({
   value: code as Language,
@@ -59,8 +71,12 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
   const t = useT();
   const windowsVoices = useWindowsVoices(settings.lang);
   const narrator = getDefaultNarrator(settings.lang);
-  const isDdo = settings.game === 'ddo';
-  const regions = REGIONS[settings.game];
+  const { game } = settings;
+  const isEq2 = game === 'eq2';
+  const gameOptions = Object.entries(GAMES).map(([id, name]) => ({
+    value: id as Game,
+    label: name ?? t('settings.otherGame'),
+  }));
 
   function bind<K extends keyof Settings>(key: K) {
     return {
@@ -87,7 +103,7 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
 
       <Section title={t('settings.game')}>
         <Select label={t('settings.gameName')} options={gameOptions} {...bind('game')} />
-        {!isDdo && (
+        {isEq2 && (
           <div className="row">
             <span>{t('settings.folder')}</span>
             <button className="path" title={settings.folder} onClick={() => api.chooseFolder()}>
@@ -96,18 +112,20 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
           </div>
         )}
         <Checkbox label={t('settings.speakNpc')} {...bind('speakNpc')} />
-        {!isDdo && <Checkbox label={t('settings.nearby')} {...bind('nearby')} />}
+        {isEq2 && <Checkbox label={t('settings.nearby')} {...bind('nearby')} />}
       </Section>
 
-      <Section title={t(isDdo ? 'settings.screen' : 'settings.quests')}>
-        {regions.map(([name, label]) => (
-          <RegionField key={name} name={name} label={t(label)} selected={!!settings[name]} />
+      <Section title={t(isEq2 ? 'settings.quests' : 'settings.screen')}>
+        {REGIONS[game].map(([name, label]) => (
+          <RegionField
+            key={name}
+            name={name}
+            label={t(label)}
+            selected={!!settings.regions[name]}
+          />
         ))}
-        <p className="hint">{t(isDdo ? 'settings.ddoHint' : 'settings.regionHint')}</p>
-        <Checkbox
-          label={t(isDdo ? 'settings.autoDialog' : 'settings.autoQuest')}
-          {...bind('autoQuest')}
-        />
+        <p className="hint">{t(HINTS[game])}</p>
+        <Checkbox label={t(AUTO_LABELS[game])} {...bind('autoQuest')} />
         <Slider
           label={t('settings.autoInterval')}
           min={1}
@@ -116,7 +134,7 @@ export function SettingsPanel({ settings, version, onChange, onTest }: Props) {
           format={(n) => t('settings.seconds', { n })}
           {...bind('autoInterval')}
         />
-        {!isDdo && <button onClick={() => api.forgetQuests()}>{t('settings.forget')}</button>}
+        {isEq2 && <button onClick={() => api.forgetQuests()}>{t('settings.forget')}</button>}
       </Section>
 
       <Section title={t('settings.translation')}>

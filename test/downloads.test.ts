@@ -12,7 +12,7 @@ import { installArchive, installFiles, isInstalled } from '../src/main/downloads
 let url: string;
 let integrity: string;
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eq2-downloads-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'questlingo-downloads-'));
 const archiveFile = path.join(root, 'model.tgz');
 let failures = 0;
 

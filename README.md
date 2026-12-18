@@ -1,15 +1,19 @@
-# EQ2 Speaker
+# Questlingo
 
-Overlay for EverQuest II and Dungeons & Dragons Online that translates NPC dialogue and quests from English and reads them aloud. Everything runs locally, no API keys needed.
+Overlay that translates NPC dialogue and quests in games from English and reads them aloud. Everything runs locally, no API keys needed.
+
+- **Games:** EverQuest II and Dungeons & Dragons Online have their own modes, any other game works through a selected area of the screen.
 
 - **Interface:** English, Belarusian, Czech, French, German, Polish, Russian, Spanish and Ukrainian.
 - **Translation and voices:** Czech, French, German, Polish, Russian, Spanish and Ukrainian.
 
-It reads the EverQuest II chat log and takes text from the screen (OCR). The game process is never touched.
+It takes text from the screen (OCR) and from the EverQuest II chat log. The game process is never touched.
+
+Before version 0.6 the app was called EQ2 Speaker. It updates itself and keeps your settings.
 
 ## Install
 
-Download the installer from [Releases](https://github.com/pavel-labs/eq2-speaker/releases/latest). It isn't signed, so SmartScreen will complain. Later versions are downloaded automatically, you can turn that off in the settings.
+Download the installer from [Releases](https://github.com/pavel-labs/questlingo/releases/latest). It isn't signed, so SmartScreen will complain. Later versions are downloaded automatically, you can turn that off in the settings.
 
 On first launch the app downloads a translation model (about 35 MB) and the voices for your language (up to 270 MB).
 
@@ -30,6 +34,16 @@ Here NPC lines are read from the screen too, there is no log to set up. Choose t
 - **NPC dialog.** Talk to any NPC and draw a box around the whole window. Leave some room below it, because long texts make the window taller. The app takes the NPC's name from the window, reads the text in the voice of that NPC and shows a translation of your possible replies.
 - **Chat with the Dungeon Master.** Open the General tab and draw a box around its text. Only the `(Dungeon Master):` lines are read, by the narrator. You may want to turn off the original Dungeon Master audio in the game options.
 - **Quest journal.** Draw a box around the quest details and press the hotkey to read them.
+
+## Other games
+
+Choose "Other game" in the settings and select the areas:
+
+- **Dialog or quest text.** Open a dialog in the game and draw a box around the text only, without buttons and the window frame. Everything new that appears there is translated and read aloud.
+- **NPC name** (optional). With it every NPC gets a voice of their own, without it the narrator reads everything.
+- **Quest journal.** It is read when you press the hotkey.
+
+The game has to be in English, and its text has to stay in one place. Decorative fonts are recognized worse.
 
 ## Hotkeys
 
@@ -81,6 +95,8 @@ npm run test:model  # downloads real models and voices, about 1 GB
 npm run dist        # Windows installer
 ```
 
+Every game has its own file in `src/main/games`. To add a game, implement `GameReader` there and add it to `GAMES` in `src/shared.ts`, the type checker will point to the rest.
+
 To publish a release, run the `release` workflow and choose the version bump. Only the repository owner can run it.
 
 ## Credits
@@ -91,4 +107,4 @@ To publish a release, run the `release` workflow and choose the version bump. On
 
 The code in this repository is licensed under [MIT](LICENSE).
 
-Fan project, not affiliated with Daybreak Game Company, Standing Stone Games or Wizards of the Coast.
+Fan project, not affiliated with any game developer or publisher.

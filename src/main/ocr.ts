@@ -1,7 +1,7 @@
 import path from 'node:path';
 import sharp from 'sharp';
 import { createWorker, PSM, type Worker } from 'tesseract.js';
-import { joinLines } from '../text';
+import { joinLines, mergeSplitSentences } from '../text';
 
 const MIN_LINE_CONFIDENCE = 50;
 const MAX_IMAGE_WIDTH = 4000;
@@ -93,7 +93,7 @@ export async function recognize(png: Buffer): Promise<OcrResult> {
     paragraphs.set(paragraph, [...(paragraphs.get(paragraph) ?? []), text]);
   }
   return {
-    paragraphs: [...paragraphs.values()].map(joinLines).filter(Boolean),
+    paragraphs: mergeSplitSentences([...paragraphs.values()].map(joinLines).filter(Boolean)),
     confidence: getConfidence(lines),
   };
 }

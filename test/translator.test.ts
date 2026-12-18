@@ -72,7 +72,7 @@ function setup({
   glossary = '',
   engine = 'ollama',
 }: Options = {}) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eq2-translator-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'questlingo-translator-'));
 
   const statuses: string[] = [];
   const translator = new Translator(

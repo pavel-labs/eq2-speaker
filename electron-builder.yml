@@ -1,14 +1,20 @@
+# the old name is kept, otherwise updates would not replace EQ2 Speaker
 appId: local.eq2speaker
 asar: false
 npmRebuild: false
 publish:
   provider: github
   owner: pavel-labs
-  repo: eq2-speaker
+  repo: questlingo
 electronLanguages:
   - en-US
+  - cs
+  - de
+  - es
+  - fr
   - pl
   - ru
+  - uk
 files:
   - out/**
   - '!**/*.map'
@@ -21,4 +27,4 @@ nsis:
   oneClick: true
   perMachine: false
   createDesktopShortcut: always
-  artifactName: EQ2-Speaker-Setup-${version}.${ext}
+  artifactName: Questlingo-Setup-${version}.${ext}

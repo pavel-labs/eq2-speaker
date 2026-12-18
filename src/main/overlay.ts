@@ -38,7 +38,7 @@ export class Overlay {
       fullscreenable: false,
       maximizable: false,
       backgroundColor: '#14171c',
-      title: 'EQ2 Speaker',
+      title: 'Questlingo',
       webPreferences: {
         preload: path.join(import.meta.dirname, 'preload.cjs'),
         autoplayPolicy: 'no-user-gesture-required',

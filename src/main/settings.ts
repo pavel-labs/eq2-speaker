@@ -1,8 +1,11 @@
 import { UI_LANGUAGES, type UiLanguage } from '../i18n';
-import { DEFAULT_SETTINGS, LANGUAGES, type Language, type Settings } from '../shared';
+import { DEFAULT_SETTINGS, LANGUAGES, type Language, type Region, type Settings } from '../shared';
 import { readJson, writeJson } from './utils';
 
 type SavedSettings = Partial<Omit<Settings, 'corrections'>> & {
+  // moved to regions in 0.6
+  journal?: Region | null;
+  offer?: Region | null;
   // a plain string in 0.3
   corrections?: string | Settings['corrections'];
 };
@@ -18,10 +21,15 @@ export function mergeSettings(saved: SavedSettings | null, locale: string): Sett
   const defaults = structuredClone(DEFAULT_SETTINGS);
   if (!saved) return { ...defaults, ...getDefaultLanguages(locale) };
 
-  const { corrections = {}, hotkeys, ...rest } = saved;
+  const { corrections = {}, hotkeys, journal, offer, regions, ...rest } = saved;
   return {
     ...defaults,
     ...rest,
+    regions: {
+      ...(journal && { 'eq2.journal': journal }),
+      ...(offer && { 'eq2.offer': offer }),
+      ...regions,
+    },
     hotkeys: { ...defaults.hotkeys, ...hotkeys },
     corrections: typeof corrections === 'string' ? { ru: corrections } : corrections,
   };

@@ -1,8 +1,8 @@
 {
-  "name": "eq2-speaker",
-  "productName": "EQ2 Speaker",
+  "name": "questlingo",
+  "productName": "Questlingo",
   "version": "0.5.0",
-  "description": "Overlay for EverQuest II and Dungeons & Dragons Online that translates quests and NPC dialogue and reads them aloud",
+  "description": "Overlay that translates quests and NPC dialogue in games and reads them aloud",
   "author": "pavel-labs",
   "private": true,
   "type": "module",

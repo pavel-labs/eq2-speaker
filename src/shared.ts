@@ -11,15 +11,18 @@ export const LANGUAGES = {
   fr: { name: 'Français', englishName: 'French' },
 };
 
+// The name of the last one is translated
 export const GAMES = {
   eq2: 'EverQuest II',
   ddo: 'Dungeons & Dragons Online',
+  other: null,
 };
 
 export type Game = keyof typeof GAMES;
 export type Language = keyof typeof LANGUAGES;
 export type Engine = 'local' | 'ollama';
-export type RegionName = 'journal' | 'offer' | 'ddoJournal' | 'dialog' | 'chat';
+export type RegionName =
+  `${Game}.journal` | 'eq2.offer' | 'ddo.dialog' | 'ddo.chat' | 'other.dialog' | 'other.name';
 export type HotkeyName = 'quest' | 'skip' | 'lock' | 'hide';
 
 export interface Rect {
@@ -48,11 +51,7 @@ export interface Settings {
   nearby: boolean;
   autoQuest: boolean;
   autoInterval: number;
-  journal: Region | null;
-  offer: Region | null;
-  ddoJournal: Region | null;
-  dialog: Region | null;
-  chat: Region | null;
+  regions: Partial<Record<RegionName, Region>>;
   voice: string;
   questVoice: string;
   rate: number;
@@ -83,11 +82,7 @@ export const DEFAULT_SETTINGS: Settings = {
   nearby: false,
   autoQuest: true,
   autoInterval: 2,
-  journal: null,
-  offer: null,
-  ddoJournal: null,
-  dialog: null,
-  chat: null,
+  regions: {},
   voice: '',
   questVoice: '',
   rate: 1.1,
@@ -116,7 +111,8 @@ export const DEFAULT_SETTINGS: Settings = {
 export interface MessageSource {
   kind: 'npc' | 'quest';
   speaker: string;
-  urgent: boolean;
+  // high interrupts the current speech, requested also closes the settings
+  priority: 'normal' | 'high' | 'requested';
 }
 
 export interface Message extends MessageSource {

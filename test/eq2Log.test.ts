@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { findLatestLog, LogWatcher, parseLine } from '../src/main/log';
+import { findLatestLog, LogWatcher, parseLine } from '../src/main/games/eq2Log';
 import { sleep } from '../src/main/utils';
 
 const TIMESTAMP = '(1700000000)[Mon Jan 01 12:00:00 2024] ';
@@ -27,7 +27,7 @@ describe('parseLine', () => {
 
 describe('LogWatcher', () => {
   it('emits only new complete lines', async () => {
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'eq2-log-'));
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'questlingo-log-'));
     const file = path.join(folder, 'logs', 'Server', 'eq2log_Hero.txt');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'old line\n');

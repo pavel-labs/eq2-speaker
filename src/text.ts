@@ -3,6 +3,9 @@ const MIN_WORDS = 8;
 const SEEN_SIMILARITY = 0.6;
 const KNOWN_SENTENCE_SIMILARITY = 0.8;
 const MIN_COMMON_PAIRS = 3;
+const REPEAT_SIMILARITY = 0.8;
+const MIN_DIALOG_WORDS = 2;
+const MAX_TITLE_WORDS = 6;
 
 export function splitSentences(text: string): string[] {
   const sentences = text.match(/[^.!?]+(?:[.!?]+["']?|$)/g) ?? [text];
@@ -34,6 +37,20 @@ export function joinLines(lines: string[]): string {
   );
 }
 
+// Tesseract sometimes starts a new paragraph in the middle of a sentence
+export function mergeSplitSentences(paragraphs: string[]): string[] {
+  const result: string[] = [];
+  for (const paragraph of paragraphs) {
+    const previous = result.at(-1);
+    if (previous && /[a-z,;]$/i.test(previous) && /^[a-z]/.test(paragraph)) {
+      result[result.length - 1] = `${previous} ${paragraph}`;
+    } else {
+      result.push(paragraph);
+    }
+  }
+  return result;
+}
+
 function getWords(text: string): string[] {
   return text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
 }
@@ -55,9 +72,17 @@ export function isSeen(text: string, seenTexts: string[]): boolean {
   });
 }
 
-export function looksLikeQuest(text: string, confidence: number): boolean {
+function hasEnoughWords(text: string, confidence: number, minWords: number) {
   const words = getWords(text).filter((word) => word.length > 1);
-  return confidence >= MIN_CONFIDENCE && words.length >= MIN_WORDS;
+  return confidence >= MIN_CONFIDENCE && words.length >= minWords;
+}
+
+export function looksLikeQuest(text: string, confidence: number): boolean {
+  return hasEnoughWords(text, confidence, MIN_WORDS);
+}
+
+export function looksLikeDialog(text: string, confidence: number): boolean {
+  return hasEnoughWords(text, confidence, MIN_DIALOG_WORDS);
 }
 
 export interface QuestChange {
@@ -95,4 +120,54 @@ export function compareQuests(paragraphs: string[], previousText: string): Quest
 
   if (newParagraphs.length === 0) return { kind: 'same', paragraphs };
   return { kind: 'continued', paragraphs: newParagraphs };
+}
+
+export function mergeQuest(previousText: string, { kind, paragraphs }: QuestChange): string {
+  if (kind === 'same') return previousText;
+  const text = paragraphs.join('\n');
+  return kind === 'continued' ? `${previousText}\n${text}` : text;
+}
+
+// Compares whole texts, also very short ones
+export function isRepeat(text: string, previousText: string): boolean {
+  const words = getWords(text);
+  const previousWords = getWords(previousText);
+  const length = Math.max(words.length, previousWords.length);
+  if (length === 0) return true;
+
+  const unmatched = [...previousWords];
+  const common = words.filter((word) => {
+    const index = unmatched.indexOf(word);
+    if (index < 0) return false;
+    unmatched.splice(index, 1);
+    return true;
+  });
+  return common.length / length >= REPEAT_SIMILARITY;
+}
+
+export function formatName(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/(?<![a-z'])[a-z]|(?<=(?<![a-z])[a-z]')[a-z]/g, (letter) => letter.toUpperCase())
+    .replace(/(?<= )(?:Of|The|And)(?= )/g, (word) => word.toLowerCase());
+}
+
+export function isUpperCase(text: string): boolean {
+  const letters = text.match(/[a-z]/gi) ?? [];
+  const capitals = text.match(/[A-Z]/g) ?? [];
+  return letters.length >= 2 && capitals.length / letters.length >= 0.8;
+}
+
+// Text in capital letters is translated badly
+export function fixCapitals(text: string): string {
+  if (!isUpperCase(text)) return text;
+  if (getWords(text).length <= MAX_TITLE_WORDS) {
+    const title = formatName(text);
+    return /[.!?]$/.test(title) ? title : `${title}.`;
+  }
+
+  return splitSentences(text.toLowerCase())
+    .map((sentence) => sentence.replace(/[a-z]/, (letter) => letter.toUpperCase()))
+    .join(' ')
+    .replace(/\bi\b/g, 'I');
 }

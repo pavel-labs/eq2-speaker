@@ -17,7 +17,7 @@ interface PendingRequest {
 // The engine opens its files with ANSI functions, so user names with non-Latin letters do not work
 export function getVoicesFolder(dataDir: string): string {
   const isAscii = /^[\x20-\x7e]*$/.test(dataDir);
-  const root = isAscii ? dataDir : path.join(process.env.ProgramData ?? dataDir, 'EQ2 Speaker');
+  const root = isAscii ? dataDir : path.join(process.env.ProgramData ?? dataDir, 'Questlingo');
   return path.join(root, 'voices');
 }
 

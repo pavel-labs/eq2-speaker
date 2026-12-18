@@ -39,5 +39,5 @@ const region: RegionApi = {
   done: (rect) => ipcRenderer.send('region-done', rect),
 };
 
-contextBridge.exposeInMainWorld('eq2', api);
+contextBridge.exposeInMainWorld('questlingo', api);
 contextBridge.exposeInMainWorld('region', region);

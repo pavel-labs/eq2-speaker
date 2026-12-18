@@ -10,7 +10,9 @@ import { speak, stopSpeech } from './speech';
 
 const MAX_MESSAGES = 50;
 
-const isConfigured = ({ game, folder, dialog }: Settings) => !!(game === 'ddo' ? dialog : folder);
+function isConfigured({ game, folder, regions }: Settings) {
+  return !!(game === 'eq2' ? folder : regions[`${game}.dialog`]);
+}
 
 export function App({ info }: { info: AppInfo }) {
   const [settings, setSettings] = useState(info.settings);
@@ -36,10 +38,8 @@ export function App({ info }: { info: AppInfo }) {
     });
     api.onMessage((message) => {
       setMessages((current) => [...current, message].slice(-MAX_MESSAGES));
-      if (message.urgent) {
-        if (message.kind === 'quest') setShowSettings(false);
-        stopSpeech();
-      }
+      if (message.priority === 'requested') setShowSettings(false);
+      if (message.priority !== 'normal') stopSpeech();
       const { muted, speakNpc } = settingsRef.current;
       if (!muted && (message.kind === 'quest' || speakNpc)) {
         speak(message, settingsRef.current);
@@ -86,7 +86,7 @@ export function App({ info }: { info: AppInfo }) {
       <div className="app" style={{ '--font-size': `${settings.fontSize}px` } as CSSProperties}>
         {!locked && (
           <header>
-            <h1>EQ2 Speaker</h1>
+            <h1>Questlingo</h1>
             <button className="primary" onClick={() => api.readQuest()}>
               {t('quest')}
             </button>

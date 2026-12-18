@@ -2,8 +2,8 @@ import type { Api } from '../shared';
 
 declare global {
   interface Window {
-    eq2: Api;
+    questlingo: Api;
   }
 }
 
-export const api = window.eq2;
+export const api = window.questlingo;

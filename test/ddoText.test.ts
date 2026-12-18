@@ -3,10 +3,9 @@ import {
   cleanJournal,
   fixPronoun,
   getMasterLines,
-  isRepeat,
   parseDialog,
   type DialogLine,
-} from '../src/ddo';
+} from '../src/main/games/ddoText';
 
 function line(text: string, bottom: number, isGold: boolean, paragraph = 0): DialogLine {
   return { text, bottom, paragraph, height: 16, isGold };
@@ -101,20 +100,5 @@ describe('cleanJournal', () => {
       'Note: Bring a rope.',
       'A caravan has not returned.',
     ]);
-  });
-});
-
-describe('isRepeat', () => {
-  it('allows small recognition mistakes', () => {
-    const text = 'I will wait for you near the old mill until the morning';
-    expect(isRepeat(text.replace('mill', 'mi11'), text)).toBe(true);
-  });
-
-  it('notices another text, even a short one', () => {
-    expect(isRepeat('Yes.', 'No.')).toBe(false);
-    expect(isRepeat('Hello there, friend.', '')).toBe(false);
-    expect(
-      isRepeat('I will wait for you. Bring the key and the map.', 'I will wait for you.'),
-    ).toBe(false);
   });
 });

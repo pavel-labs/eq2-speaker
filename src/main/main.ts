@@ -18,28 +18,24 @@ import {
 import { applyCorrections } from '../text';
 import { findPiperVoice, getDefaultNarrator, getPiperVoices } from '../voices';
 import { registerHotkeys } from './hotkeys';
-import { LogWatcher, parseLine } from './log';
 import { stopOcr } from './ocr';
+import { moveOldData } from './oldData';
 import { Overlay } from './overlay';
-import { QuestReader } from './quests';
+import { ScreenReader } from './screenReader';
+import { SeenQuests } from './seenQuests';
 import { SettingsStore } from './settings';
 import { getVoicesFolder, Piper } from './speech/piper';
 import { Translator } from './translation/translator';
 import { installUpdate, startUpdater } from './updater';
 
-const TEST_LINE =
-  '\\aNPC 1 Guard:Guard\\/a says to you, "Greetings, traveler! Bring me ten wolf pelts."';
+const TEST_LINE = 'Greetings, traveler! Bring me ten wolf pelts.';
 
 const KEPT_ON_RESET: (keyof Settings)[] = [
   'game',
   'folder',
   'lang',
   'uiLang',
-  'journal',
-  'offer',
-  'ddoJournal',
-  'dialog',
-  'chat',
+  'regions',
   'glossary',
   'corrections',
   'roles',
@@ -48,6 +44,10 @@ const KEPT_ON_RESET: (keyof Settings)[] = [
 
 function startApp() {
   const dataDir = app.getPath('userData');
+  const voicesFolder = getVoicesFolder(dataDir);
+  moveOldData(dataDir);
+  moveOldData(path.dirname(voicesFolder));
+
   const store = new SettingsStore(path.join(dataDir, 'settings.json'), app.getLocale());
   const { settings } = store;
   const overlay = new Overlay(settings, (bounds) => store.update({ bounds }));
@@ -65,7 +65,7 @@ function startApp() {
     translator.prepare().catch((error) => setStatus('status.error', {}, error));
   }
 
-  const piper = new Piper(getVoicesFolder(dataDir), setStatus);
+  const piper = new Piper(voicesFolder, setStatus);
 
   function prepareVoices() {
     const { lang, voice, questVoice, castNpc } = settings;
@@ -117,45 +117,11 @@ function startApp() {
     return result;
   }
 
-  function handleLogLine(line: string) {
-    const npcLine = parseLine(line, settings.nearby);
-    if (!npcLine) return;
-    showMessage({ kind: 'npc', speaker: npcLine.speaker, urgent: false }, [npcLine.text]);
-  }
-
-  let logWatcher: LogWatcher | null = null;
-
-  function watchGame() {
-    logWatcher?.stop();
-    logWatcher = null;
-
-    if (settings.game === 'ddo') {
-      setStatus(settings.dialog ? 'status.watchingScreen' : 'status.chooseDialog');
-      return;
-    }
-    if (!settings.folder) {
-      setStatus('status.chooseFolder');
-      return;
-    }
-    logWatcher = new LogWatcher(settings.folder, {
-      onLine: handleLogLine,
-      onFileChange: (file) => {
-        if (file) {
-          setStatus('status.watching', { file: path.basename(file) });
-        } else {
-          setStatus('status.noLog');
-        }
-      },
-      onError: (error) => setStatus('status.logError', {}, error),
-    });
-    logWatcher.start();
-  }
-
   function updateSettings(patch: Partial<Settings>) {
     store.update(patch);
 
     if ('opacity' in patch) overlay.window.setOpacity(settings.opacity);
-    if ('folder' in patch || 'game' in patch || 'dialog' in patch) watchGame();
+    if ('folder' in patch || 'game' in patch || 'regions' in patch) screenReader.startGame();
     if ('lang' in patch) piper.unloadVoices();
     if ('hotkeys' in patch) applyHotkeys();
     if ('lang' in patch || 'engine' in patch || 'ollamaModel' in patch || 'ollamaGpu' in patch) {
@@ -168,10 +134,10 @@ function startApp() {
     overlay.send('settings', settings);
   }
 
-  const questReader = new QuestReader({
+  const screenReader = new ScreenReader({
     settings,
     overlay,
-    seenFile: path.join(dataDir, 'seen-quests.json'),
+    seenQuests: new SeenQuests(path.join(dataDir, 'seen-quests.json')),
     t,
     updateSettings,
     onStatus: setStatus,
@@ -179,7 +145,7 @@ function startApp() {
   });
 
   const hotkeyActions: Record<HotkeyName, () => void> = {
-    quest: () => questReader.readJournal(),
+    quest: () => screenReader.readJournal(),
     skip: () => overlay.send('skip'),
     lock: () => overlay.toggleLock(),
     hide: () => overlay.toggleVisibility(),
@@ -221,10 +187,13 @@ function startApp() {
   ipcMain.handle('update-settings', (_event, patch: Partial<Settings>) => updateSettings(patch));
   ipcMain.handle('reset-settings', resetSettings);
   ipcMain.handle('choose-folder', chooseFolder);
-  ipcMain.handle('select-region', (_event, name: RegionName) => questReader.selectRegion(name));
-  ipcMain.handle('clear-region', (_event, name: RegionName) => updateSettings({ [name]: null }));
-  ipcMain.handle('read-quest', () => questReader.readJournal());
-  ipcMain.handle('forget-quests', () => questReader.forgetQuests());
+  ipcMain.handle('select-region', (_event, name: RegionName) => screenReader.selectRegion(name));
+  ipcMain.handle('clear-region', (_event, name: RegionName) => {
+    const { [name]: _removed, ...regions } = settings.regions;
+    updateSettings({ regions });
+  });
+  ipcMain.handle('read-quest', () => screenReader.readJournal());
+  ipcMain.handle('forget-quests', () => screenReader.forgetQuests());
   ipcMain.handle('suspend-hotkeys', (_event, suspended: boolean) => {
     if (suspended) {
       globalShortcut.unregisterAll();
@@ -233,7 +202,9 @@ function startApp() {
     }
   });
   ipcMain.handle('pull-model', downloadModel);
-  ipcMain.handle('test-translation', () => handleLogLine(TEST_LINE));
+  ipcMain.handle('test-translation', () =>
+    showMessage({ kind: 'npc', speaker: 'Guard', priority: 'normal' }, [TEST_LINE]),
+  );
   ipcMain.handle('synthesize', (_event, voiceIds: string[], text: string, speed: number) =>
     piper.synthesize(voiceIds, text, speed),
   );
@@ -241,19 +212,18 @@ function startApp() {
   ipcMain.handle('quit', () => app.quit());
 
   app.on('will-quit', () => {
-    logWatcher?.stop();
-    questReader.stopWatching();
+    screenReader.stop();
     translator.stop();
     piper.stop();
     globalShortcut.unregisterAll();
     stopOcr();
   });
 
-  watchGame();
+  screenReader.startGame();
   applyHotkeys();
   prepareTranslator();
   prepareVoices();
-  questReader.watchScreen();
+  screenReader.watch();
   startUpdater({
     isEnabled: () => settings.autoUpdate,
     onReady: (version) => overlay.send('update-ready', version),

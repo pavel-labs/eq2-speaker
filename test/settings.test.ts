@@ -29,4 +29,12 @@ describe('mergeSettings', () => {
     });
     expect(settings.hotkeys.quest).toBe('Control+Alt+Q');
   });
+
+  it('moves the areas selected before 0.6', () => {
+    const journal = { displayId: '1', x: 0, y: 0, w: 0.5, h: 0.5 };
+    const settings = mergeSettings({ journal, offer: null }, 'pl');
+
+    expect(settings.regions).toEqual({ 'eq2.journal': journal });
+    expect(settings).not.toHaveProperty('journal');
+  });
 });

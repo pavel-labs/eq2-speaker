@@ -13,7 +13,7 @@ import { getDefaultNarrator, getPiperVoices } from '../../src/voices';
 
 const TIMEOUT = 10 * 60 * 1000;
 
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eq2-models-'));
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'questlingo-models-'));
 const bergamot = await Bergamot.create();
 
 // A letter or a word that proves the text is in the right language
